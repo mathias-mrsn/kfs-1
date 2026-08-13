@@ -1,30 +1,14 @@
-//! https://stackoverflow.com/questions/3215878/what-are-in-out-instructions-in-x86-used-for
+//! Port-Mapped I/O: the x86 `in`/`out` instructions over a dedicated 16-bit
+//! I/O address space, separate from memory. Used by legacy devices such as
+//! the PIC, PIT, serial ports, keyboard controller and some VGA registers.
+//!
 //! https://c9x.me/x86/html/file_module_x86_id_139.html
-//! https://c9x.me/x86/html/file_module_x86_id_222.html
-//!
-//! On x86, legacy hardware and some low-level devices are often accessed
-//! through Port-Mapped I/O (PMIO).
-//!
-//! PMIO is a mechanism for performing input/output between the CPU and
-//! peripheral devices through a dedicated I/O address space, separate from
-//! the normal memory address space. The `in` and `out` instructions are used
-//! for this purpose: `in` reads data from an I/O port, and `out` writes data
-//! to an I/O port.
-//!
-//! Architecturally, x86 I/O ports use a 16-bit address space, which allows
-//! up to 65,536 ports (2^16). This is different from Memory-Mapped I/O
-//! (MMIO), where devices are accessed through normal memory loads and
-//! stores.
-//!
-//! PMIO is commonly used for legacy x86 devices such as the PIC, PIT, serial
-//! ports, keyboard controller, and some VGA registers.
 use core::arch::asm;
 
-/// Reads one byte from the specified I/O port.
+/// Reads one byte from the given I/O port.
 ///
 /// # Safety
-/// The caller must ensure that `port` is valid for an 8-bit read and that
-/// performing this access is safe for the current hardware state.
+/// `port` must be valid for an 8-bit read in the current hardware state.
 #[inline(always)]
 pub unsafe fn inb(port: u16) -> u8
 {
@@ -35,11 +19,10 @@ pub unsafe fn inb(port: u16) -> u8
     output
 }
 
-/// Reads one 32-bit double word from the specified I/O port.
+/// Writes one byte to the given I/O port.
 ///
 /// # Safety
-/// The caller must ensure that `port` is valid for a 32-bit read and that
-/// performing this access is safe for the current hardware state.
+/// `port` must be valid for an 8-bit write in the current hardware state.
 #[inline(always)]
 pub unsafe fn outb(
     port: u16,
@@ -49,11 +32,10 @@ pub unsafe fn outb(
     asm!("out dx, al", in("dx") port, in("al") value);
 }
 
-/// Reads one byte from the specified I/O port.
+/// Reads one 16-bit word from the given I/O port.
 ///
 /// # Safety
-/// The caller must ensure that `port` is valid for an 8-bit read and that
-/// performing this access is safe for the current hardware state.
+/// `port` must be valid for a 16-bit read in the current hardware state.
 #[inline(always)]
 pub unsafe fn inw(port: u16) -> u16
 {
@@ -64,11 +46,10 @@ pub unsafe fn inw(port: u16) -> u16
     output
 }
 
-/// Writes one byte to the specified I/O port.
+/// Writes one 16-bit word to the given I/O port.
 ///
 /// # Safety
-/// The caller must ensure that `port` is valid for an 8-bit write and that
-/// performing this access is safe for the current hardware state.
+/// `port` must be valid for a 16-bit write in the current hardware state.
 #[inline(always)]
 pub unsafe fn outw(
     port: u16,
@@ -78,11 +59,10 @@ pub unsafe fn outw(
     asm!("out dx, ax", in("dx") port, in("ax") value);
 }
 
-/// Reads one 16-bit word from the specified I/O port.
+/// Reads one 32-bit double word from the given I/O port.
 ///
 /// # Safety
-/// The caller must ensure that `port` is valid for a 16-bit read and that
-/// performing this access is safe for the current hardware state.
+/// `port` must be valid for a 32-bit read in the current hardware state.
 #[inline(always)]
 pub unsafe fn indw(port: u16) -> u32
 {
@@ -93,11 +73,10 @@ pub unsafe fn indw(port: u16) -> u32
     output
 }
 
-/// Writes one 16-bit word to the specified I/O port.
+/// Writes one 32-bit double word to the given I/O port.
 ///
 /// # Safety
-/// The caller must ensure that `port` is valid for a 16-bit write and that
-/// performing this access is safe for the current hardware state.
+/// `port` must be valid for a 32-bit write in the current hardware state.
 #[inline(always)]
 pub unsafe fn outdw(
     port: u16,
