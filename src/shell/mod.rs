@@ -1,7 +1,3 @@
-// Minimal custom shell for kfs: prompt, read a line, parse "cmd args...",
-// dispatch. No fork/exec, no pipes, no redirections.
-// Commands are Rust code in `commands.rs`.
-
 mod commands;
 
 use core::arch::asm;
@@ -13,8 +9,6 @@ use crate::print;
 const PROMPT: &str = "kfs> ";
 const MAX_LINE: usize = 256;
 
-/// Starts the REPL. Never returns — each iteration reads a line and then
-/// dispatches a command.
 pub fn run() -> !
 {
     print_banner();
@@ -51,8 +45,6 @@ fn print_banner()
     crate::println!("mode: {mode}  |  paging: {paging}  |  long mode: {long}");
 }
 
-/// Reads a line terminated by `\n`. The Tty in cooked mode already handles
-/// Backspace/echo and cursor placement; we just accumulate until the LF.
 fn read_line(buf: &mut [u8]) -> usize
 {
     let mut total = 0;
@@ -78,7 +70,6 @@ fn read_line(buf: &mut [u8]) -> usize
     }
 }
 
-/// Dispatches a raw line to the appropriate handler.
 fn dispatch(line: &[u8])
 {
     let line = match core::str::from_utf8(line) {
@@ -95,7 +86,6 @@ fn dispatch(line: &[u8])
     commands::run(cmd, args);
 }
 
-/// Splits the line into "first word" + "rest".
 fn split_command(line: &str) -> (&str, &str)
 {
     match line.find(char::is_whitespace) {

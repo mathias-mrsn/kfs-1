@@ -4,22 +4,15 @@ use super::termios::{
 };
 use crate::collections::Queue;
 
-/// Maximum size of the line-editing buffer in canonical mode (Linux MAX_CANON).
 pub(super) const EDIT_SIZE: usize = 256;
 
-/// Result of "cooking" a received byte; returned rather than emitted directly
-/// to avoid borrow conflicts on the caller side.
 pub(super) struct ReceiveOutput
 {
-    /// Bytes to echo to the VT. Limited to `EchoBuf::CAP` bytes.
     pub echo:          EchoBuf,
-    /// If Some(len), a line of `len` bytes was committed into the input ring.
     pub commit:        Option<usize>,
-    /// VREPRINT: the caller must re-emit the edit buffer after the echo.
     pub redraw_editor: bool,
 }
 
-/// Small stack buffer for echoes. Enough for BS-space-BS, CRLF, `^X`.
 pub(super) struct EchoBuf
 {
     pub buf: [u8; Self::CAP],
@@ -28,7 +21,6 @@ pub(super) struct EchoBuf
 
 impl EchoBuf
 {
-    /// Fits the longest sequence we emit (`\x1b[<N>D\x1b[K`, 9 bytes).
     pub(super) const CAP: usize = 16;
 
     pub(super) const fn new() -> Self
@@ -63,13 +55,10 @@ impl EchoBuf
     pub(super) fn as_slice(&self) -> &[u8] { &self.buf[..self.len] }
 }
 
-/// Line-editing state for canonical mode (Linux: `read_buf`/`canon_head` in
-/// `n_tty.c`).
 pub(super) struct LineEditor
 {
     edit:          [u8; EDIT_SIZE],
     len:           usize,
-    /// Armed by VLNEXT: the next byte is taken literally, then reset.
     lnext_pending: bool,
 }
 
@@ -102,7 +91,6 @@ impl LineEditor
         self.lnext_pending = v;
     }
 
-    /// Pushes a character into the edit buffer. Returns false if full.
     pub(super) fn push(
         &mut self,
         c: u8,
@@ -116,8 +104,6 @@ impl LineEditor
         true
     }
 
-    /// Removes and returns the last character, so the caller can compute its
-    /// visual erase width. None if the editor is empty.
     pub(super) fn backspace(&mut self) -> Option<u8>
     {
         if self.len == 0 {
@@ -130,8 +116,6 @@ impl LineEditor
     pub(super) fn as_slice(&self) -> &[u8] { &self.edit[..self.len] }
 }
 
-/// Cooks a keyboard byte into echo bytes plus an optional line commit
-/// (Linux: `n_tty_receive_buf`). VLNEXT is checked before VINTR.
 pub(super) fn receive_char<Q: Queue<u8>>(
     termios: &Termios,
     editor: &mut LineEditor,
@@ -165,7 +149,11 @@ pub(super) fn receive_char<Q: Queue<u8>>(
         if input.push(b'\n') {
             commit = Some(1);
         }
-        return ReceiveOutput { echo, commit, redraw_editor: false };
+        return ReceiveOutput {
+            echo,
+            commit,
+            redraw_editor: false,
+        };
     }
 
     if !termios.lflag(ICANON) {
@@ -175,7 +163,11 @@ pub(super) fn receive_char<Q: Queue<u8>>(
         if termios.lflag(ECHO) {
             echo.push(c);
         }
-        return ReceiveOutput { echo, commit, redraw_editor: false };
+        return ReceiveOutput {
+            echo,
+            commit,
+            redraw_editor: false,
+        };
     }
 
     if c != 0 && c == termios.c_cc[VEOF] {
@@ -191,7 +183,11 @@ pub(super) fn receive_char<Q: Queue<u8>>(
             commit = Some(committed);
         }
         editor.clear();
-        return ReceiveOutput { echo, commit, redraw_editor: false };
+        return ReceiveOutput {
+            echo,
+            commit,
+            redraw_editor: false,
+        };
     }
 
     if c != 0 && c == termios.c_cc[VKILL] {
@@ -204,7 +200,11 @@ pub(super) fn receive_char<Q: Queue<u8>>(
             echo.extend(b"\x1b[K");
         }
         editor.clear();
-        return ReceiveOutput { echo, commit, redraw_editor: false };
+        return ReceiveOutput {
+            echo,
+            commit,
+            redraw_editor: false,
+        };
     }
 
     if c != 0 && c == termios.c_cc[VWERASE] && termios.lflag(IEXTEN) {
@@ -327,11 +327,13 @@ pub(super) fn receive_char<Q: Queue<u8>>(
         _ => {}
     }
 
-    ReceiveOutput { echo, commit, redraw_editor: false }
+    ReceiveOutput {
+        echo,
+        commit,
+        redraw_editor: false,
+    }
 }
 
-/// Applies `c_oflag` (OPOST/ONLCR) to an outgoing byte, pushing the result
-/// into `out`.
 pub(super) fn process_output(
     termios: &Termios,
     c: u8,
@@ -345,10 +347,6 @@ pub(super) fn process_output(
     }
 }
 
-// Internal helpers for the VKILL / VWERASE actions.
-
-/// Screen columns taken by a byte once echoed: 2 for a control char displayed
-/// as `"^X"`, 1 otherwise.
 fn echo_width(
     b: u8,
     termios: &Termios,
@@ -361,8 +359,6 @@ fn echo_width(
     }
 }
 
-/// Emits a CSI CUB sequence (`\x1b[<n>D`) moving the cursor back `n` columns.
-/// `n == 0` is a no-op, since CSI would default to 1.
 fn push_csi_cub(
     echo: &mut EchoBuf,
     n: u32,

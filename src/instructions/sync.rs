@@ -17,7 +17,6 @@ pub struct MutexIrqGuard<'a, T>
 
 impl<T> MutexIrq<T>
 {
-    /// Wraps a value in an IRQ-aware mutex.
     pub const fn new(value: T) -> Self
     {
         Self {
@@ -25,12 +24,9 @@ impl<T> MutexIrq<T>
         }
     }
 
-    /// Disables local IRQs, then waits until the mutex is acquired.
-    /// The returned guard restores the previous IRQ state on drop.
     pub fn lock(&self) -> MutexIrqGuard<'_, T>
     {
         let irq_enabled = cpu::interrupts_enabled();
-        // SAFETY: The guard restores the previous interrupt state on drop.
         unsafe {
             cpu::cli();
         }
@@ -41,12 +37,9 @@ impl<T> MutexIrq<T>
         }
     }
 
-    /// Disables local IRQs, then tries to acquire the mutex once.
-    /// Restores IRQ state immediately if the mutex is already taken.
     pub fn try_lock(&self) -> Option<MutexIrqGuard<'_, T>>
     {
         let irq_enabled = cpu::interrupts_enabled();
-        // SAFETY: interrupt state is restored on drop, or below on failure.
         unsafe {
             cpu::cli();
         }
@@ -58,7 +51,6 @@ impl<T> MutexIrq<T>
             }),
             None => {
                 if irq_enabled {
-                    // SAFETY: Interrupts were enabled before this try-lock attempt.
                     unsafe {
                         cpu::sti();
                     }
@@ -95,13 +87,11 @@ impl<T> DerefMut for MutexIrqGuard<'_, T>
 
 impl<T> Drop for MutexIrqGuard<'_, T>
 {
-    /// Releases the mutex first, then restores the previous IRQ state.
     fn drop(&mut self)
     {
         drop(self.guard.take());
 
         if self.irq_enabled {
-            // SAFETY: Interrupts were enabled before this guard disabled them.
             unsafe {
                 cpu::sti();
             }

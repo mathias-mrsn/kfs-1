@@ -1,15 +1,8 @@
-//! Kernel integration test harness.
-//!
-//! `custom_test_frameworks` (see `kernel.rs`) makes `cargo test` build a
-//! kernel that runs `test_runner` instead of the shell, under QEMU via
-//! `qemu.sh`. Tests are `#[test_case]` fns collected anywhere in the crate.
-
 #![cfg(test)]
 
 use crate::qemu;
 use crate::{serial_print, serial_println};
 
-/// Contract of a test case; the blanket impl lets any `Fn()` be a test.
 pub trait Testable
 {
     fn run(&self);
@@ -25,7 +18,6 @@ impl<T: Fn()> Testable for T
     }
 }
 
-/// Entry point called by `kernel_main` in test mode.
 pub fn test_runner(tests: &[&dyn Testable])
 {
     serial_println!();
@@ -38,7 +30,6 @@ pub fn test_runner(tests: &[&dyn Testable])
     qemu::exit(qemu::QemuExitCode::Success);
 }
 
-/// Test panic handler: prints the error on serial, then exits QEMU `Failed`.
 pub fn panic_handler(info: &core::panic::PanicInfo) -> !
 {
     serial_println!("[FAILED]");
@@ -50,7 +41,6 @@ pub fn panic_handler(info: &core::panic::PanicInfo) -> !
     loop {}
 }
 
-/// Asserts equality, panicking with both formatted operands on failure.
 #[macro_export]
 macro_rules! assert_eq_msg {
     ($left:expr, $right:expr $(,)?) => {{

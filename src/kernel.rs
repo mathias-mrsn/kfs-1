@@ -13,13 +13,14 @@
 
 mod collections;
 mod drivers;
-mod utils;
+mod gdt;
 mod instructions;
 mod multiboot;
 mod panic;
 mod qemu;
 mod shell;
 mod test;
+mod utils;
 
 use core::arch::global_asm;
 use core::mem::MaybeUninit;
@@ -55,6 +56,8 @@ pub static MULTIBOOT_HEADER: MultibootHeader = MultibootHeader {
 #[used]
 #[unsafe(link_section = ".bss")]
 static mut STACK: [MaybeUninit<u8>; STACK_SIZE] = [MaybeUninit::uninit(); STACK_SIZE];
+
+pub fn stack_top() -> usize { (&raw const STACK as usize + STACK_SIZE) & !15 }
 
 unsafe extern "C" {
     fn _start();
@@ -97,6 +100,7 @@ pub extern "C" fn kernel_main(
         panic!("invalid magic number at ")
     }
 
+    gdt::initialize();
     crate::drivers::serial::initialize();
     crate::drivers::tty::video::initialize();
 

@@ -1,5 +1,3 @@
-/// Writes `n` as decimal ASCII at the start of `buf` and returns the byte
-/// count. Truncates if `buf` is too small (10 bytes cover any 32-bit `usize`).
 pub(crate) fn write_usize(
     buf: &mut [u8],
     mut n: usize,

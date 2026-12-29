@@ -109,17 +109,11 @@ run-iso:
 			@printf "${YELLOW}${BOLD}%-10s${WHITE}%s${END}\n" "[ LOG ]" "Running ${KERNEL_NAME} image in QEMU..."
 			@qemu-system-i386 -cdrom ${OUTPUTDIR}/${KERNEL_NAME}.iso
 
-# Integration tests under QEMU. The harness prints on the serial port; the
-# runner forces `CI=true` so `scripts/qemu.sh` routes serial -> stdio
-# (otherwise locally we would get a useless cocoa/gtk window).
 .PHONY: test
 test:
 			@printf "${YELLOW}${BOLD}%-10s${WHITE}%s${END}\n" "[ LOG ]" "Running ${KERNEL_NAME} integration tests..."
 			@CI=true cargo test ${CARGO_OPTIONS}
 
-# Debug variant: shows the cocoa/gtk window during tests (useful to
-# observe the VT parser's visual effects). Keeps the serial output
-# multiplexed with the monitor.
 .PHONY: test-vga
 test-vga:
 			@printf "${YELLOW}${BOLD}%-10s${WHITE}%s${END}\n" "[ LOG ]" "Running ${KERNEL_NAME} integration tests with display..."
