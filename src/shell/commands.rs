@@ -2,6 +2,7 @@ use core::arch::asm;
 
 use crate::drivers::keyboard;
 use crate::drivers::tty::video;
+use crate::gdt;
 use crate::instructions::io::outb;
 use crate::qemu;
 use crate::{print, println};
@@ -28,6 +29,8 @@ pub(super) fn run(
         "panic" => trigger_panic(args),
         "reboot" => reboot(),
         "regs" => regs(),
+        "gdt" => gdt(),
+        "stack" => stack(),
         "layout" => layout(args),
         "vt" | "tty" => vt(args),
         "resize" => resize(args),
@@ -51,6 +54,8 @@ fn help()
     println!("  {C_CMD}panic{C_RESET} [msg]        trigger a kernel panic");
     println!("  {C_CMD}reboot{C_RESET}             reset via the keyboard controller");
     println!("  {C_CMD}regs{C_RESET}               dump general purpose registers");
+    println!("  {C_CMD}gdt{C_RESET}                show the GDT loaded in the CPU");
+    println!("  {C_CMD}stack{C_RESET}              dump the top of the kernel stack");
     println!("  {C_CMD}layout{C_RESET} [name]      list or switch keyboard layout");
     println!("  {C_CMD}vt | tty{C_RESET} [n]       list or switch active virtual terminal");
     println!("  {C_CMD}resize{C_RESET} <c> <r>     reprogram VGA display geometry (CRTC)");
@@ -347,4 +352,70 @@ fn regs()
          {C_VAL}{esp:#010x}{C_RESET}"
     );
     println!("{C_CMD}eflags{C_RESET} = {C_VAL}{eflags:#010x}{C_RESET}");
+}
+
+/// Shows the GDT: address known by the CPU, decoded entries, then raw bytes.
+fn gdt()
+{
+    let gdt::Gdtr { limit, base } = gdt::current();
+    println!("{C_LABEL}GDTR:{C_RESET} base={C_VAL}{base:#010x}{C_RESET} limit={limit:#x}");
+
+    for (i, (entry, name)) in gdt::read().iter().zip(gdt::NAMES).enumerate() {
+        println!(
+            "  {C_CMD}{:#04x} {name:<12}{C_RESET} base={:#010x} limit={:#07x} access={:#04x} \
+             ring={}",
+            i * size_of::<gdt::Descriptor>(),
+            entry.base(),
+            entry.limit(),
+            entry.access,
+            entry.access >> 5 & 3,
+        );
+    }
+    hexdump(gdt::GDT_ADDR, size_of::<gdt::Gdt>());
+}
+
+/// Dumps the kernel stack, starting from the last pushed value (esp).
+fn stack()
+{
+    const MAX_BYTES: usize = 16 * 16; // 16 lines, to fit on the screen
+
+    let esp: usize;
+    // SAFETY: pure read of esp.
+    unsafe { asm!("mov {}, esp", out(reg) esp, options(nomem, nostack, preserves_flags)) };
+    let top = crate::stack_top();
+    let used = top - esp;
+
+    println!(
+        "{C_LABEL}stack:{C_RESET} esp={C_VAL}{esp:#010x}{C_RESET} top={top:#010x} used={used} \
+         bytes"
+    );
+    hexdump(esp, used.min(MAX_BYTES));
+}
+
+/// Prints `len` bytes of memory from `addr`: address, hex bytes, ASCII.
+fn hexdump(
+    addr: usize,
+    len: usize,
+)
+{
+    for line in (addr..addr + len).step_by(16) {
+        let bytes = line..(line + 16).min(addr + len);
+        // SAFETY: callers only pass mapped memory (GDT, kernel stack).
+        let read = |a: usize| unsafe { (a as *const u8).read_volatile() };
+
+        print!("{C_CMD}{line:08x}{C_RESET} ");
+        bytes.clone().for_each(|a| print!(" {:02x}", read(a)));
+        print!("{:1$}", "", (16 - bytes.len()) * 3 + 2);
+        bytes.for_each(|a| {
+            print!(
+                "{}",
+                if read(a).is_ascii_graphic() {
+                    read(a) as char
+                } else {
+                    '.'
+                }
+            )
+        });
+        println!();
+    }
 }
