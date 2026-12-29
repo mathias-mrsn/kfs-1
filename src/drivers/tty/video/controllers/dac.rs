@@ -20,10 +20,7 @@ pub unsafe fn write(
 }
 
 #[inline(always)]
-pub fn read(reg: Register) -> u8
-{
-    unsafe { inb(reg as u16) }
-}
+pub fn read(reg: Register) -> u8 { unsafe { inb(reg as u16) } }
 
 #[inline(always)]
 pub unsafe fn set_mask(mask: u8)

@@ -110,7 +110,7 @@ impl Default for Tty
 
 pub(crate) struct EchoOutput
 {
-    bytes:                       EchoBuf,
+    bytes:                        EchoBuf,
     pub(crate) needs_edit_redraw: bool,
 }
 

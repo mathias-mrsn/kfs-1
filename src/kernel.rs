@@ -14,13 +14,13 @@
 mod collections;
 mod drivers;
 mod gdt;
-mod utils;
 mod instructions;
 mod multiboot;
 mod panic;
 mod qemu;
 mod shell;
 mod test;
+mod utils;
 
 use core::arch::global_asm;
 use core::mem::MaybeUninit;

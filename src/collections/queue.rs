@@ -75,4 +75,3 @@ impl<T, const N: usize> Drop for ArrayQueue<T, N>
 {
     fn drop(&mut self) { while <Self as Queue<T>>::pop(self).is_some() {} }
 }
-

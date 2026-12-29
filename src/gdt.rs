@@ -1,6 +1,7 @@
 use core::arch::asm;
 
-// Copied at boot: a linker section at 0x800 breaks `qemu -kernel` (black screen).
+// Copied at boot: a linker section at 0x800 breaks `qemu -kernel` (black
+// screen).
 pub const GDT_ADDR: usize = 0x800;
 
 const KERNEL_CODE: u16 = 0x08;
@@ -115,10 +116,7 @@ pub fn current() -> Gdtr
     gdtr
 }
 
-pub fn read() -> Gdt
-{
-    unsafe { (GDT_ADDR as *const Gdt).read_volatile() }
-}
+pub fn read() -> Gdt { unsafe { (GDT_ADDR as *const Gdt).read_volatile() } }
 
 #[test_case]
 fn gdt_is_loaded_at_0x800()

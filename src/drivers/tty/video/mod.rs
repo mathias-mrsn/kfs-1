@@ -23,7 +23,8 @@ const VT_COUNT: usize = 4;
 type Vt = VtConsoles<VT_COUNT>;
 type TtyMgr = TtyManager<VT_COUNT>;
 
-// LOCK ORDER: always lock `TTY_MANAGER` before `VT_SUBSYSTEM`, never the opposite.
+// LOCK ORDER: always lock `TTY_MANAGER` before `VT_SUBSYSTEM`, never the
+// opposite.
 
 static VT_SUBSYSTEM: MutexIrq<MaybeUninit<Vt>> = MutexIrq::new(MaybeUninit::uninit());
 

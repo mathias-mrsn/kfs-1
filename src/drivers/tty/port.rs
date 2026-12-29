@@ -9,8 +9,12 @@ pub(crate) struct TtyPort
     driver: Option<&'static dyn TtyDriver>,
 }
 
-unsafe impl Send for TtyPort {}
-unsafe impl Sync for TtyPort {}
+unsafe impl Send for TtyPort
+{
+}
+unsafe impl Sync for TtyPort
+{
+}
 
 impl TtyPort
 {
@@ -34,10 +38,7 @@ impl TtyPort
 
     pub(crate) fn is_installed(&self) -> bool { self.tty.is_some() && self.driver.is_some() }
 
-    pub(crate) unsafe fn tty(&self) -> Option<&Tty>
-    {
-        self.tty.map(|p| unsafe { p.as_ref() })
-    }
+    pub(crate) unsafe fn tty(&self) -> Option<&Tty> { self.tty.map(|p| unsafe { p.as_ref() }) }
 
     pub(crate) unsafe fn tty_mut(&mut self) -> Option<&mut Tty>
     {

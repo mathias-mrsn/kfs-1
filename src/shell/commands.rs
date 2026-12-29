@@ -56,7 +56,9 @@ fn help()
     println!("  {C_CMD}layout{C_RESET} [name]      list or switch keyboard layout");
     println!("  {C_CMD}vt | tty{C_RESET} [n]       list or switch active virtual terminal");
     println!("  {C_CMD}resize{C_RESET} <c> <r>     reprogram VGA display geometry (CRTC)");
-    println!("  {C_CMD}winsize{C_RESET} [c r]      show or set the TTY winsize (TIOCGWINSZ/SWINSZ)");
+    println!(
+        "  {C_CMD}winsize{C_RESET} [c r]      show or set the TTY winsize (TIOCGWINSZ/SWINSZ)"
+    );
     println!("  {C_CMD}cursor{C_RESET} <on|off>   toggle hardware cursor visibility");
     println!("  {C_CMD}vram{C_RESET} <x> <y>      dump raw VRAM cell at (x, y) for diagnostics");
 }
@@ -117,7 +119,11 @@ fn vram(args: &str)
 
     match video::vram_read(x, y) {
         Some((ch, fg, bg, raw)) => {
-            let printable = if (0x20..0x7f).contains(&ch) { ch as char } else { '.' };
+            let printable = if (0x20..0x7f).contains(&ch) {
+                ch as char
+            } else {
+                '.'
+            };
             println!(
                 "{C_LABEL}vram[{x},{y}]{C_RESET} = {C_VAL}{raw:#06x}{C_RESET}  \
                  {C_CMD}ch{C_RESET}={C_VAL}{ch:#04x}{C_RESET}({printable:?})  \

@@ -149,7 +149,11 @@ pub(super) fn receive_char<Q: Queue<u8>>(
         if input.push(b'\n') {
             commit = Some(1);
         }
-        return ReceiveOutput { echo, commit, redraw_editor: false };
+        return ReceiveOutput {
+            echo,
+            commit,
+            redraw_editor: false,
+        };
     }
 
     if !termios.lflag(ICANON) {
@@ -159,7 +163,11 @@ pub(super) fn receive_char<Q: Queue<u8>>(
         if termios.lflag(ECHO) {
             echo.push(c);
         }
-        return ReceiveOutput { echo, commit, redraw_editor: false };
+        return ReceiveOutput {
+            echo,
+            commit,
+            redraw_editor: false,
+        };
     }
 
     if c != 0 && c == termios.c_cc[VEOF] {
@@ -175,7 +183,11 @@ pub(super) fn receive_char<Q: Queue<u8>>(
             commit = Some(committed);
         }
         editor.clear();
-        return ReceiveOutput { echo, commit, redraw_editor: false };
+        return ReceiveOutput {
+            echo,
+            commit,
+            redraw_editor: false,
+        };
     }
 
     if c != 0 && c == termios.c_cc[VKILL] {
@@ -188,7 +200,11 @@ pub(super) fn receive_char<Q: Queue<u8>>(
             echo.extend(b"\x1b[K");
         }
         editor.clear();
-        return ReceiveOutput { echo, commit, redraw_editor: false };
+        return ReceiveOutput {
+            echo,
+            commit,
+            redraw_editor: false,
+        };
     }
 
     if c != 0 && c == termios.c_cc[VWERASE] && termios.lflag(IEXTEN) {
@@ -311,7 +327,11 @@ pub(super) fn receive_char<Q: Queue<u8>>(
         _ => {}
     }
 
-    ReceiveOutput { echo, commit, redraw_editor: false }
+    ReceiveOutput {
+        echo,
+        commit,
+        redraw_editor: false,
+    }
 }
 
 pub(super) fn process_output(

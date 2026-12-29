@@ -50,15 +50,9 @@ pub(crate) fn set_layout(name: &str) -> bool
     false
 }
 
-fn data_available() -> bool
-{
-    unsafe { inb(PS2_STATUS) & STATUS_OBF != 0 }
-}
+fn data_available() -> bool { unsafe { inb(PS2_STATUS) & STATUS_OBF != 0 } }
 
-fn read_scancode() -> u8
-{
-    unsafe { inb(PS2_DATA) }
-}
+fn read_scancode() -> u8 { unsafe { inb(PS2_DATA) } }
 
 pub(crate) fn poll()
 {

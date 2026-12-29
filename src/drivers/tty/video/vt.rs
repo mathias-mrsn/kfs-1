@@ -221,8 +221,7 @@ impl VirtualTerminal
 
     fn advance_into_history(&mut self) -> Result<(), VGAError>
     {
-        self.c
-            .scroll(ScrollDirection::Up, 1, self.erase)?;
+        self.c.scroll(ScrollDirection::Up, 1, self.erase)?;
 
         if self.visible_top + self.c.rows < self.buffer_rows {
             self.visible_top += 1;
@@ -637,9 +636,7 @@ impl VirtualTerminal
                 let remaining_lines = (self.c.rows - 1 - self.state.y) * self.c.cols;
                 (self.state.x, self.state.y, remaining_line + remaining_lines)
             }
-            EraseInDisplay::Above => {
-                (0, 0, self.state.y * self.c.cols + self.state.x + 1)
-            }
+            EraseInDisplay::Above => (0, 0, self.state.y * self.c.cols + self.state.x + 1),
             EraseInDisplay::All => (0, 0, self.c.rows * self.c.cols),
             EraseInDisplay::Scrollback => return Ok(()),
         };
@@ -723,8 +720,7 @@ impl VirtualTerminal
             let cell = self.c.read_cell(x + nr, y)?;
             self.c.put_cell(x, y, cell)?;
         }
-        self.c
-            .clear(self.c.cols - nr, y, nr, self.erase)?;
+        self.c.clear(self.c.cols - nr, y, nr, self.erase)?;
         self.state.need_wrap = false;
         Ok(())
     }
@@ -1096,8 +1092,7 @@ impl VirtualTerminal
         }
 
         match self.parser.state {
-            ParserState::Normal => {
-            }
+            ParserState::Normal => {}
             ParserState::Escape => self.handle_esc(c)?,
             ParserState::Csi => {
                 if c == b'?' && self.parser.param_index == 0 && self.parser.params[0] == 0 {
