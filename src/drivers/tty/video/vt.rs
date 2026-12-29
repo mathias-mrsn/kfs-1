@@ -12,7 +12,6 @@ const MAX_CSI_PARAMS: usize = 8;
 const DEFAULT_CELL: Cell = Cell::new(b' ', VGAColor::LightGray, VGAColor::Black);
 const DEFAULT_COLOR: VGAColor = VGAColor::LightGray;
 
-/// Maps an ANSI color index (0-15) to a VGA color (Linux `color_table[]`).
 const ANSI_COLOR_TABLE: [VGAColor; 16] = [
     VGAColor::Black,
     VGAColor::Red,
@@ -34,37 +33,26 @@ const ANSI_COLOR_TABLE: [VGAColor; 16] = [
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EraseInDisplay
 {
-    /// ESC [ 0 J — from the cursor to the end of the screen.
     Below      = 0,
-    /// ESC [ 1 J — from the start of the screen to the cursor (inclusive).
     Above      = 1,
-    /// ESC [ 2 J — the whole visible screen.
     All        = 2,
-    /// ESC [ 3 J — scrollback (not implemented).
     Scrollback = 3,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum EraseInLine
 {
-    /// ESC [ 0 K — from the cursor to the end of the line.
     ToEnd   = 0,
-    /// ESC [ 1 K — from the start of the line to the cursor (inclusive).
     ToStart = 1,
-    /// ESC [ 2 K — the whole line.
     All     = 2,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ParserState
 {
-    /// Linux ESnormal: normal text, no sequence in progress.
     Normal,
-    /// Linux ESesc: ESC just received, waiting for the next byte.
     Escape,
-    /// Linux ESsquare/ESgetpars: ESC [ received, accumulating params.
     Csi,
-    /// Linux ESosc: ESC ] received, consuming until ST (ESC \) or BEL (\x07).
     OscString,
 }
 
@@ -86,15 +74,11 @@ struct TerminalState
     bg:             VGAColor,
     reverse:        bool,
     need_wrap:      bool,
-    /// DECAWM (?7) — autowrap mode.
     autowrap:       bool,
-    /// DECTCEM (?25) — cursor visibility.
     cursor_visible: bool,
-    /// DECSCNM (?5) — reverse video screen.
     reverse_screen: bool,
 }
 
-/// Default `TerminalState`; `cursor_visible = true` as on Linux (DECTCEM on).
 const fn default_state() -> TerminalState
 {
     TerminalState {
@@ -120,62 +104,35 @@ const fn default_parser() -> Parser
     }
 }
 
-/// Maximum capacity of a VT's logical buffer, in cells (matches the VGA VRAM).
 pub(crate) use super::console::SCREEN_BUFFER_CELLS as VT_BUFFER_CELLS;
 use super::console::ScreenBuffer;
 
-/// Simplified Virtual Terminal inspired by the Linux VT.
 pub(crate) struct VirtualTerminal
 {
-    /// Console number, equivalent of `vc_num` on the Linux side.
     num:         usize,
-    /// Physical backend, source of truth for the current geometry.
     c:           VGAConsole,
-    /// Lines in the logical buffer; `cols * buffer_rows <= VT_BUFFER_CELLS`.
     buffer_rows: usize,
-    /// Logical buffer, used only to save/restore on VT switches (stale
-    /// otherwise: the VRAM is the source of truth).
     buffer:      ScreenBuffer,
-    /// Current terminal state: cursor, colors and simple modes.
     state:       TerminalState,
-    /// Snapshot of `state` taken on DECSC, restored by DECRC.
     saved_state: TerminalState,
-    /// ESC/CSI parser state.
     parser:      Parser,
-    /// First logical cell of the current screen.
     origin:      usize,
-    /// Current logical position in `buffer`.
     pos:         usize,
-    /// First line of the scrollable region.
     top:         usize,
-    /// Line just past the scrollable region.
     bottom:      usize,
-    /// DEC origin mode: absolute movements start from `top`.
     decom:       bool,
-    /// First "live" line of the buffer, capped at `buffer_rows - rows`.
     visible_top: usize,
-    /// Scrollback offset in lines back from the live position (0 = live).
     view_offset: usize,
-    /// Cell used for erasing.
     erase:       Cell,
 
-    /// Terminal-generated replies (DSR/CPR), drained into the Tty input queue.
     reply_buf: [u8; 32],
     reply_len: usize,
 
-    /// Bridge to the associated Tty + driver (Linux `vc_data.port`).
     pub(crate) port: TtyPort,
 }
 
 impl VirtualTerminal
 {
-    /// Builds a `VirtualTerminal` in place at `ptr`, so the buffer never
-    /// transits the stack.
-    ///
-    /// # Safety
-    ///
-    /// `ptr` must be uninitialized memory sized and aligned for `Self`, and
-    /// exclusively owned by the caller during initialization.
     pub(crate) unsafe fn init_in_place(
         ptr: *mut Self,
         c: VGAConsole,
@@ -192,7 +149,6 @@ impl VirtualTerminal
         );
         debug_assert!(rows <= buffer_rows, "rows must be <= buffer_rows");
 
-        // SAFETY: each write targets an uninitialized field of matching size.
         addr_of_mut!((*ptr).num).write(0);
         addr_of_mut!((*ptr).c).write(c);
         addr_of_mut!((*ptr).buffer_rows).write(buffer_rows);
@@ -222,7 +178,6 @@ impl VirtualTerminal
         this.reset_terminal(true);
     }
 
-    /// Resets the terminal to its default state.
     fn reset_terminal(
         &mut self,
         do_clear: bool,
@@ -248,10 +203,8 @@ impl VirtualTerminal
         self.state.reverse = false;
     }
 
-    /// Update the erase cell with the current foreground and background colors.
     fn update_attr(&mut self) { self.erase = Cell::new(b' ', self.state.fg, self.state.bg); }
 
-    /// Sends an already-built cell to the backend; does not move the cursor.
     fn putcell(
         &mut self,
         cell: Cell,
@@ -266,8 +219,6 @@ impl VirtualTerminal
         self.c.put_cell(x, y, cell)
     }
 
-    /// Advances the visible window one line, keeping the content above as
-    /// scrollback until the buffer is full (then the oldest line is lost).
     fn advance_into_history(&mut self) -> Result<(), VGAError>
     {
         self.c
@@ -282,12 +233,10 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Pending reply bytes; the caller must `clear_reply` once consumed.
     pub(crate) fn reply_bytes(&self) -> &[u8] { &self.reply_buf[..self.reply_len] }
 
     pub(crate) fn clear_reply(&mut self) { self.reply_len = 0; }
 
-    /// Scrolls a region of lines and clears the released ones.
     fn scroll(
         &mut self,
         top: usize,
@@ -315,18 +264,14 @@ impl VirtualTerminal
             .scroll_region(top, bottom, direction, lines, self.erase)
     }
 
-    /// Set the hardware cursor position to the current logical position and
-    /// enable its display without modifying `state.cursor_visible`.
     pub(crate) fn set_cursor(&mut self) -> Result<(), VGAError>
     {
         self.c.cursor_position(self.state.x, self.state.y)?;
         self.c.cursor(true)
     }
 
-    /// Hide the hardware cursor without modifying `state.cursor_visible`.
     pub(crate) fn hide_cursor(&mut self) -> Result<(), VGAError> { self.c.cursor(false) }
 
-    /// Resize the logical and physical display.
     pub(crate) fn resize(
         &mut self,
         cols: usize,
@@ -357,10 +302,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    // Redraw / backend
-
-    /// Linux `redraw_screen`. The VRAM already holds the content, so this
-    /// only repositions the cursor.
     fn redraw_screen(&mut self) -> Result<(), VGAError>
     {
         if self.view_offset > 0 {
@@ -371,9 +312,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    // Scrollback (Page Up / Page Down)
-
-    /// Scrolls back `n` lines, delegating to the backend's VRAM rolled_over.
     pub(crate) fn scroll_back(
         &mut self,
         n: usize,
@@ -384,7 +322,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Moves forward `n` lines in the scrollback (toward the present).
     pub(crate) fn scroll_forward(
         &mut self,
         n: usize,
@@ -395,7 +332,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Jumps directly to the live position (default view).
     pub(crate) fn scroll_snap_live(&mut self) -> Result<(), VGAError>
     {
         if self.view_offset > 0 {
@@ -405,10 +341,8 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Linux `con_flush`. No-op: every cell is already written directly.
     fn con_flush(&mut self) -> Result<(), VGAError> { Ok(()) }
 
-    /// Linux `flush_scrollback`. Cancels an ongoing scrollback.
     fn flush_scrollback(&mut self) -> Result<(), VGAError>
     {
         if self.visible_top != 0 {
@@ -418,8 +352,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Linux `scrolldelta`. Shifts the visible window by `lines` (negative =
-    /// toward the past).
     fn scrolldelta(
         &mut self,
         lines: isize,
@@ -439,7 +371,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Linux `scrollback`. Moves the visible window back `lines` lines.
     fn scrollback(
         &mut self,
         lines: usize,
@@ -448,7 +379,6 @@ impl VirtualTerminal
         self.scrolldelta(-(lines as isize))
     }
 
-    /// Linux `scrollfront`. Moves the visible window forward `lines` lines.
     fn scrollfront(
         &mut self,
         lines: usize,
@@ -457,10 +387,6 @@ impl VirtualTerminal
         self.scrolldelta(lines as isize)
     }
 
-    // Screen access
-
-    /// Linux `screen_pos`. Index into `buffer` for (x, y); `viewed` starts
-    /// from `visible_top` instead of `origin`.
     fn screen_pos(
         &self,
         x: usize,
@@ -476,10 +402,8 @@ impl VirtualTerminal
         base + y * self.c.cols + x
     }
 
-    /// Linux `getconsxy`. Current cursor position.
     fn getconsxy(&self) -> (usize, usize) { (self.state.x, self.state.y) }
 
-    /// Linux `putconsxy`. Moves the cursor to (x, y) and shows it.
     fn putconsxy(
         &mut self,
         x: usize,
@@ -493,25 +417,16 @@ impl VirtualTerminal
         Ok(())
     }
 
-    // Switch / blank
-
-    /// Linux `do_blank_screen`. Blanks the screen via the backend.
     fn do_blank_screen(&mut self) -> Result<(), VGAError> { self.c.blank() }
 
-    /// Linux `do_unblank_screen`. Wakes from blanking and redraws.
     fn do_unblank_screen(&mut self) -> Result<(), VGAError>
     {
         self.c.unblank()?;
         self.redraw_screen()
     }
 
-    /// Linux `poke_blanked_console`. Wakes the console if it was blanked.
     fn poke_blanked_console(&mut self) -> Result<(), VGAError> { self.do_unblank_screen() }
 
-    // Snapshot / restore
-
-    /// Snapshots the per-VT state into `dst` with a BSS-to-BSS copy, so the
-    /// ~49 KiB buffer never transits the stack.
     fn snapshot_into(
         &self,
         dst: &mut VtBackup,
@@ -519,7 +434,6 @@ impl VirtualTerminal
     {
         use core::ptr::{addr_of, addr_of_mut, copy_nonoverlapping};
 
-        // SAFETY: src and dst are distinct valid references, whole buffer copy.
         unsafe {
             copy_nonoverlapping(
                 addr_of!(self.buffer.cells) as *const Cell,
@@ -544,7 +458,6 @@ impl VirtualTerminal
         dst.port = self.port;
     }
 
-    /// Restores the per-VT state from `src`. Counterpart of `snapshot_into`.
     fn restore_from(
         &mut self,
         src: &VtBackup,
@@ -552,7 +465,6 @@ impl VirtualTerminal
     {
         use core::ptr::{addr_of, addr_of_mut, copy_nonoverlapping};
 
-        // SAFETY: cf. snapshot_into.
         unsafe {
             copy_nonoverlapping(
                 addr_of!(src.buffer.cells) as *const Cell,
@@ -576,8 +488,6 @@ impl VirtualTerminal
         self.erase = src.erase;
         self.port = src.port;
     }
-    /// Inverts fg/bg of every visible cell (DECSCNM), through the backend.
-    /// `start` and `count` are unused: only the full-screen case is needed.
     fn invert_screen(
         &mut self,
         _start: usize,
@@ -593,8 +503,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// ESC [ <params> m — Select Graphic Rendition. Bold, italic, underline
-    /// and blink are not handled.
     #[allow(non_snake_case)]
     fn csi_m(&mut self)
     {
@@ -615,7 +523,6 @@ impl VirtualTerminal
         self.update_attr();
     }
 
-    /// Moves the cursor using user-relative coordinates.
     fn gotoxy(
         &mut self,
         x: usize,
@@ -628,8 +535,6 @@ impl VirtualTerminal
         self.state.need_wrap = false;
     }
 
-    /// Moves the cursor in absolute screen coordinates, offsetting `y` by
-    /// `self.top` when DECOM (origin mode) is active.
     fn gotoxay(
         &mut self,
         x: usize,
@@ -640,11 +545,8 @@ impl VirtualTerminal
         self.gotoxy(x, y);
     }
 
-    /// DECSC (ESC 7 or CSI s) — saves the full terminal state.
     fn save_cur(&mut self) { self.saved_state = self.state; }
 
-    /// DECRC (ESC 8 or CSI u) — restores the state saved by `save_cur` and
-    /// re-synchronizes `pos`, which is not part of `state`.
     fn restore_cur(&mut self)
     {
         self.state = self.saved_state;
@@ -652,8 +554,6 @@ impl VirtualTerminal
         self.update_attr();
     }
 
-    /// Line Feed: moves the cursor down one line, or scrolls the active
-    /// region if the cursor is already on its last line.
     // TODO: re-check `lf` against Linux (`bottom`, `need_wrap`, `pos`).
     fn lf(&mut self) -> Result<(), VGAError>
     {
@@ -672,8 +572,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Reverse Index: moves the cursor up one line, or scrolls the active
-    /// region down if the cursor is already on its first line.
     // TODO: re-check `ri` against Linux (`top`, scroll down, `pos`).
     fn ri(&mut self) -> Result<(), VGAError>
     {
@@ -688,7 +586,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Carriage Return: moves the cursor back to column 0 of the same line.
     fn cr(&mut self)
     {
         self.pos -= self.state.x;
@@ -696,8 +593,6 @@ impl VirtualTerminal
         self.state.need_wrap = false;
     }
 
-    /// Horizontal Tab: advances to the next 8-column stop, never past the
-    /// last column. Custom tab stops (ESC H, CSI g) are not supported.
     fn ht(&mut self)
     {
         let next_stop = (self.state.x / 8 + 1) * 8;
@@ -709,8 +604,6 @@ impl VirtualTerminal
         }
     }
 
-    /// Appends bytes to the terminal reply buffer (DSR/CPR).
-    /// Silently truncates if the buffer is full.
     fn push_reply(
         &mut self,
         s: &[u8],
@@ -722,7 +615,6 @@ impl VirtualTerminal
         self.reply_len += n;
     }
 
-    /// Linux `bs`. Moves the cursor back one column without erasing.
     // TODO: re-check `bs` against Linux (behavior when `x == 0`).
     fn bs(&mut self)
     {
@@ -733,8 +625,6 @@ impl VirtualTerminal
         }
     }
 
-    /// ESC [ <mode> J — Erase in Display (Linux `csi_J`). Mode 3
-    /// (scrollback) is not implemented and ignored.
     #[allow(non_snake_case)]
     fn csi_J(
         &mut self,
@@ -759,7 +649,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// ESC [ <mode> K — Erase in Line (Linux `csi_K`).
     #[allow(non_snake_case)]
     fn csi_K(
         &mut self,
@@ -777,8 +666,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// ESC [ <n> X — Erase Character (Linux `csi_X`). Erases `n` cells from
-    /// the cursor, clamped to the end of the line; does not move the cursor.
     #[allow(non_snake_case)]
     fn csi_X(
         &mut self,
@@ -795,8 +682,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Inserts `nr` blanks at the cursor (Linux `insert_char`), pushing the
-    /// rest of the line right; what falls off the end is lost.
     fn insert_char(
         &mut self,
         mut nr: usize,
@@ -820,8 +705,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Deletes `nr` characters at the cursor (Linux `delete_char`), pulling
-    /// the rest of the line left and blanking the freed end.
     fn delete_char(
         &mut self,
         mut nr: usize,
@@ -846,7 +729,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// ESC [ <n> @ — Insert Character (Linux `csi_at`); 0 means 1.
     #[allow(non_snake_case)]
     fn csi_at(
         &mut self,
@@ -860,8 +742,6 @@ impl VirtualTerminal
         self.insert_char(nr)
     }
 
-    /// ESC [ <n> L — Insert Line (Linux `csi_L`). Lines from the cursor down
-    /// are pushed toward `bottom`; those past it are lost.
     #[allow(non_snake_case)]
     fn csi_L(
         &mut self,
@@ -877,7 +757,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// ESC [ <n> P — Delete Character (Linux `csi_P`); 0 means 1.
     #[allow(non_snake_case)]
     fn csi_P(
         &mut self,
@@ -891,8 +770,6 @@ impl VirtualTerminal
         self.delete_char(nr)
     }
 
-    /// ESC [ <n> M — Delete Line (Linux `csi_M`). Lines below move up and
-    /// blank lines appear at the bottom.
     #[allow(non_snake_case)]
     fn csi_M(
         &mut self,
@@ -908,7 +785,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Linux `vc_reset_params`. Clears the accumulated CSI parameters.
     fn vc_reset_params(&mut self)
     {
         self.parser.params = [0; MAX_CSI_PARAMS];
@@ -916,11 +792,8 @@ impl VirtualTerminal
         self.parser.private = false;
     }
 
-    /// Linux `vc_is_control`. True for the C0 range and DEL.
     fn vc_is_control(c: u8) -> bool { c < 0x20 || c == 0x7f }
 
-    /// Linux `vc_translate_ascii`. Returns printables as-is and `None` for
-    /// controls; no G0/G1 charset or UTF-8 layer.
     fn vc_translate_ascii(c: u8) -> Option<u8>
     {
         if Self::vc_is_control(c) {
@@ -930,8 +803,6 @@ impl VirtualTerminal
         }
     }
 
-    /// Linux `handle_ascii`. Writes a printable at the cursor then advances,
-    /// wrapping first (cr + lf) when `need_wrap` and `autowrap` are both set.
     fn handle_ascii(
         &mut self,
         c: u8,
@@ -965,7 +836,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Linux `vc_con_write_normal`. Writes one printable byte.
     fn vc_con_write_normal(
         &mut self,
         c: u8,
@@ -977,19 +847,15 @@ impl VirtualTerminal
         }
     }
 
-    /// DECSET ?1049 / ?47 — alternate screen. Silent stub: no second buffer.
     // TODO: add an alternate buffer once the heap allocator is available.
     fn enter_alt_screen(&mut self)
     {
     }
 
-    /// Linux `leave_alt_screen`. Silent stub, cf. `enter_alt_screen`.
     fn leave_alt_screen(&mut self)
     {
     }
 
-    /// Linux `ansi_control_string`. Consumes one byte of an OSC/DCS/APC/PM
-    /// string, ignoring the content until ST (ESC \, via `handle_esc`) or BEL.
     fn ansi_control_string(
         &mut self,
         c: u8,
@@ -1000,8 +866,6 @@ impl VirtualTerminal
         }
     }
 
-    /// ESC [ ? <n> h/l — DEC private modes set/reset (Linux `csi_DEC_hl`).
-    /// Handles ?5, ?6, ?7, ?25 and ?47/?1047/?1049.
     #[allow(non_snake_case)]
     fn csi_DEC_hl(
         &mut self,
@@ -1042,8 +906,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// ESC [ <n> h/l — ANSI modes set/reset (Linux `csi_hl`). None
-    /// implemented; IRM (4) would be the one to add with insert mode.
     fn csi_hl(
         &mut self,
         _on: bool,
@@ -1051,7 +913,6 @@ impl VirtualTerminal
     {
     }
 
-    /// Linux `csi_DEC`. Dispatches the final byte of an ESC [ ? ... sequence.
     #[allow(non_snake_case)]
     fn csi_DEC(
         &mut self,
@@ -1066,8 +927,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Linux `csi_ECMA`. Dispatches the final byte of an ECMA-48 sequence,
-    /// with params in `self.parser.params[0..=param_index]`.
     #[allow(non_snake_case)]
     fn csi_ECMA(
         &mut self,
@@ -1177,8 +1036,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Linux `handle_esc`. Dispatches the byte following ESC; charsets and
-    /// line attrs (ESC ( ) % #) are swallowed instead of entering a sub-state.
     fn handle_esc(
         &mut self,
         c: u8,
@@ -1208,8 +1065,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Linux `do_con_trol`. Consumes one byte and advances the parser state;
-    /// C0 controls are handled before the state switch, in every state.
     fn do_con_trol(
         &mut self,
         c: u8,
@@ -1273,8 +1128,6 @@ impl VirtualTerminal
         Ok(())
     }
 
-    /// Linux `do_con_write`. Consumes a burst of bytes, routing printables to
-    /// `handle_ascii` and the rest to `do_con_trol`; snaps the view to live.
     pub(crate) fn do_con_write(
         &mut self,
         bytes: &[u8],
@@ -1298,18 +1151,12 @@ impl VirtualTerminal
     }
 }
 
-// Multi-VT: snapshots + manager
-
-/// Snapshot of an inactive VT (everything but the backend). Not `Copy`: the
-/// 128 KiB `ScreenBuffer` would blow our 64 KiB stack on any copy by value.
 pub(crate) struct VtBackup
 {
     num:             usize,
-    /// No cols/rows: geometry is reprogrammed on switch from TTY.winsize.
     buffer_rows:     usize,
     buffer:          ScreenBuffer,
     state:           TerminalState,
-    /// DECSC snapshot, preserved across a VT switch.
     saved_state:     TerminalState,
     parser:          Parser,
     origin:          usize,
@@ -1320,18 +1167,11 @@ pub(crate) struct VtBackup
     visible_top:     usize,
     view_offset:     usize,
     erase:           Cell,
-    /// Pointer to the matching Tty, wired at boot by `video::initialize`.
     pub(crate) port: TtyPort,
 }
 
 impl VtBackup
 {
-    /// Builds a `VtBackup` in place at `ptr`, so the buffer never transits
-    /// the stack.
-    ///
-    /// # Safety
-    ///
-    /// `ptr` must be uninitialized memory sized and aligned for `Self`.
     pub(crate) unsafe fn init_in_place(
         ptr: *mut Self,
         num: usize,
@@ -1364,8 +1204,6 @@ impl VtBackup
     }
 }
 
-/// Multi-VT manager: owns the backend, the active VT and `N` snapshots.
-/// Switching freezes the active VT into `backups`, restores the target, redraws.
 pub(crate) struct VtConsoles<const N: usize>
 {
     vt:      VirtualTerminal,
@@ -1375,13 +1213,6 @@ pub(crate) struct VtConsoles<const N: usize>
 
 impl<const N: usize> VtConsoles<N>
 {
-    /// Builds `Self` in place at `ptr` (~640 KiB, must not transit the stack)
-    /// with the initial geometry of the active VT and of every backup.
-    ///
-    /// # Safety
-    ///
-    /// `ptr` must be uninitialized memory sized and aligned for `Self`, and
-    /// exclusively owned by the caller during initialization.
     pub(crate) unsafe fn init_in_place(
         ptr: *mut Self,
         c: VGAConsole,
@@ -1402,14 +1233,10 @@ impl<const N: usize> VtConsoles<N>
         addr_of_mut!((*ptr).active).write(0);
     }
 
-    /// Mutable reference to the active VT, the one holding the backend.
     pub(crate) fn active(&mut self) -> &mut VirtualTerminal { &mut self.vt }
 
     pub(crate) fn active_index(&self) -> usize { self.active }
 
-    // System-level switch / blank
-
-    /// Linux equivalent: `vc_cons_allocated`.
     pub(crate) fn vc_cons_allocated(
         &self,
         i: usize,
@@ -1418,8 +1245,6 @@ impl<const N: usize> VtConsoles<N>
         i < N
     }
 
-    /// Linux `set_console` + `change_console`. Switches the active VT to `i`:
-    /// snapshot the active one, restore the target, redraw.
     pub(crate) fn set_console(
         &mut self,
         i: usize,
@@ -1459,7 +1284,6 @@ impl<const N: usize> VtConsoles<N>
         self.complete_change_console()
     }
 
-    /// Linux equivalent: `change_console`. A synonym for `set_console` here.
     pub(crate) fn change_console(
         &mut self,
         i: usize,
@@ -1469,14 +1293,11 @@ impl<const N: usize> VtConsoles<N>
         self.set_console(i, ttys)
     }
 
-    /// Linux `complete_change_console`. Redraw + reposition the cursor.
     pub(crate) fn complete_change_console(&mut self) -> Result<(), VGAError>
     {
         self.vt.redraw_screen()
     }
 
-    /// Linux `vt_waitactive`. No scheduler here: returns immediately if the
-    /// VT is already active, errors otherwise.
     pub(crate) fn vt_waitactive(
         &self,
         i: usize,
@@ -1489,7 +1310,6 @@ impl<const N: usize> VtConsoles<N>
         }
     }
 
-    /// Linux `vt_move_to_console`. Switches to `i`, with a conditional redraw.
     pub(crate) fn vt_move_to_console(
         &mut self,
         i: usize,
@@ -1518,18 +1338,8 @@ impl<const N: usize> VtConsoles<N>
         Ok(())
     }
 
-    // TTY: compound ops — lock order is TTY_MANAGER then VT_SUBSYSTEM.
-
-    /// Index of the TTY bound to the active VT (identity: 1 TTY per console).
     pub(crate) fn active_tty_index(&self) -> usize { self.active }
 
-    /// Binds the `TtyPort` of the active VT and of every backup to `ttys[num]`
-    /// and `driver`. Call exactly once at boot, after `init_in_place`.
-    ///
-    /// # Safety
-    ///
-    /// `ttys` must never move while the installed pointers are in use; in
-    /// practice it must live in a static.
     pub(crate) unsafe fn install_all_ports(
         &mut self,
         ttys: &mut TtyManager<N>,
@@ -1548,8 +1358,6 @@ impl<const N: usize> VtConsoles<N>
         }
     }
 
-    /// Linux `tty_insert_flip_char`. Pushes one byte into the active VT's
-    /// `Tty`, applies the line discipline and emits the echo.
     pub(crate) fn tty_receive_byte(
         &mut self,
         c: u8,
@@ -1571,8 +1379,6 @@ impl<const N: usize> VtConsoles<N>
         Ok(())
     }
 
-    /// Drains `vt`'s reply buffer (DSR/CPR) into `tty`'s input queue. Call
-    /// after every `do_con_write`.
     fn drain_vt_replies(
         vt: &mut VirtualTerminal,
         tty: &mut Tty,
@@ -1586,8 +1392,6 @@ impl<const N: usize> VtConsoles<N>
         vt.clear_reply();
     }
 
-    /// Linux `tty_write` on the producer side. Applies `c_oflag` (ONLCR) to
-    /// `src`, then emits to the active VT in 64-byte chunks (ONLCR doubles LFs).
     pub(crate) fn tty_write(
         &mut self,
         src: &[u8],
@@ -1607,7 +1411,6 @@ impl<const N: usize> VtConsoles<N>
         Ok(())
     }
 
-    /// Diagnostic: reads the cell at (x, y) straight from the HW VRAM.
     pub(crate) fn vram_read(
         &self,
         x: usize,
@@ -1617,7 +1420,6 @@ impl<const N: usize> VtConsoles<N>
         self.vt.c.read_cell(x, y)
     }
 
-    /// Scrollback: goes back `n` lines into the active VT's history.
     pub(crate) fn scroll_back(
         &mut self,
         n: usize,
@@ -1626,7 +1428,6 @@ impl<const N: usize> VtConsoles<N>
         self.vt.scroll_back(n)
     }
 
-    /// Scrollback: moves `n` lines toward the present on the active VT.
     pub(crate) fn scroll_forward(
         &mut self,
         n: usize,
@@ -1635,8 +1436,6 @@ impl<const N: usize> VtConsoles<N>
         self.vt.scroll_forward(n)
     }
 
-    /// Reprograms the CRTC geometry of the active VT and propagates the new
-    /// size to the ACTIVE TTY's winsize only (winsize is per-tty on Linux).
     pub(crate) fn resize(
         &mut self,
         cols: usize,
@@ -1653,15 +1452,11 @@ impl<const N: usize> VtConsoles<N>
         Ok(())
     }
 
-    /// Show the hardware cursor on the active VT at the current logical position.
     pub(crate) fn show_cursor(&mut self) -> Result<(), VGAError> { self.vt.set_cursor() }
 
-    /// Hide the hardware cursor on the active VT (independent of DECTCEM).
     pub(crate) fn hide_cursor(&mut self) -> Result<(), VGAError> { self.vt.hide_cursor() }
 }
 
-/// `fmt::Write` adapter holding both locks (VT + TTY) and delegating to
-/// `VtConsoles::tty_write` so ONLCR is applied. Built in `video::_print`.
 pub(crate) struct VtTtyWriter<'a, const N: usize>
 {
     pub vt:   &'a mut VtConsoles<N>,
@@ -1681,8 +1476,6 @@ impl<const N: usize> fmt::Write for VtTtyWriter<'_, N>
     }
 }
 
-/// Adapts `VirtualTerminal` to the `print!` / `println!` macros; backend
-/// errors collapse into `fmt::Error`, which carries no payload.
 impl fmt::Write for VirtualTerminal
 {
     fn write_str(

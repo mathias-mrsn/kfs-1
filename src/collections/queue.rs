@@ -1,11 +1,5 @@
-//! Generic FIFO queues.
-//!
-//! - `Queue<T>`        : trait, contract of a FIFO queue of `T` elements.
-//! - `ArrayQueue<T,N>` : impl backed by a fixed array of capacity `N`.
-
 use core::mem::MaybeUninit;
 
-/// Contract of a FIFO queue of `T` elements.
 pub(crate) trait Queue<T>
 {
     fn push(
@@ -20,8 +14,6 @@ pub(crate) trait Queue<T>
     fn len(&self) -> usize;
 }
 
-/// Bounded FIFO queue over a fixed array of `N` slots (usable capacity `N - 1`,
-/// one slot tells full from empty). No dynamic allocation.
 pub(crate) struct ArrayQueue<T, const N: usize>
 {
     buf:  [MaybeUninit<T>; N],
@@ -62,7 +54,6 @@ impl<T, const N: usize> Queue<T> for ArrayQueue<T, N>
         if self.head == self.tail {
             return None;
         }
-        // SAFETY: [tail..head) modulo N holds initialized elements.
         let value = unsafe { self.buf[self.tail].assume_init_read() };
         self.tail = (self.tail + 1) % N;
         Some(value)
@@ -82,7 +73,6 @@ impl<T, const N: usize> Queue<T> for ArrayQueue<T, N>
 
 impl<T, const N: usize> Drop for ArrayQueue<T, N>
 {
-    /// Drops the elements still queued so their `Drop` runs if needed.
     fn drop(&mut self) { while <Self as Queue<T>>::pop(self).is_some() {} }
 }
 

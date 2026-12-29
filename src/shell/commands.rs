@@ -7,15 +7,13 @@ use crate::instructions::io::outb;
 use crate::qemu;
 use crate::{print, println};
 
-// ANSI palette used in shell output (bright variants: `csi_m` has no bold).
 const C_RESET: &str = "\x1b[0m";
-const C_CMD: &str = "\x1b[96m"; // bright cyan: command names, registers
-const C_VAL: &str = "\x1b[93m"; // bright yellow: values, active items
-const C_LABEL: &str = "\x1b[92m"; // bright green: labels (current:, available:)
-const C_ERR: &str = "\x1b[91m"; // bright red: errors
-const C_DIM: &str = "\x1b[37m"; // light gray: secondary items
+const C_CMD: &str = "\x1b[96m";
+const C_VAL: &str = "\x1b[93m";
+const C_LABEL: &str = "\x1b[92m";
+const C_ERR: &str = "\x1b[91m";
+const C_DIM: &str = "\x1b[37m";
 
-/// Dispatches a command to its handler.
 pub(super) fn run(
     cmd: &str,
     args: &str,
@@ -43,7 +41,6 @@ pub(super) fn run(
     }
 }
 
-/// Lists the available commands.
 fn help()
 {
     println!("{C_LABEL}available commands:{C_RESET}");
@@ -64,8 +61,6 @@ fn help()
     println!("  {C_CMD}vram{C_RESET} <x> <y>      dump raw VRAM cell at (x, y) for diagnostics");
 }
 
-/// `vt` lists the vts and shows the active one; `vt <n>` switches to vt n,
-/// snapshotting the current vt state and restoring the target's.
 fn vt(args: &str)
 {
     let total = video::vt_count();
@@ -94,8 +89,6 @@ fn vt(args: &str)
     }
 }
 
-/// `vram <x> <y>` reads the cell at (x, y) straight from VRAM and prints its
-/// contents (hex char + ASCII + fg + bg + raw u16 word).
 fn vram(args: &str)
 {
     let mut it = args.split_whitespace();
@@ -136,8 +129,6 @@ fn vram(args: &str)
     }
 }
 
-/// Shows or hides the cursor. Uses the DECTCEM sequences, not the HW bit, so
-/// the change persists across the next `do_con_write`.
 fn cursor(args: &str)
 {
     match args.trim() {
@@ -148,8 +139,6 @@ fn cursor(args: &str)
     }
 }
 
-/// `resize <cols> <rows>` reprograms the CRTC display geometry.
-/// Also updates the winsize of the active TTY only; the logical VT stays 80x25.
 fn resize(args: &str)
 {
     let mut it = args.split_whitespace();
@@ -183,8 +172,6 @@ fn resize(args: &str)
     }
 }
 
-/// Shows (TIOCGWINSZ) or forces (TIOCSWINSZ) the TTY winsize.
-/// Purely declarative: no effect on the hardware, unlike `resize`.
 fn winsize(args: &str)
 {
     if args.is_empty() {
@@ -225,8 +212,6 @@ fn winsize(args: &str)
     println!("winsize set to {C_VAL}{cols}x{rows}{C_RESET}");
 }
 
-/// `layout`        -> list the available layouts and show the active one.
-/// `layout <name>` -> switch to that layout.
 fn layout(args: &str)
 {
     if args.is_empty() {
@@ -255,8 +240,6 @@ fn layout(args: &str)
     }
 }
 
-/// Stops the VM through QEMU's isa-debug-exit port (0xf4), falling back to a
-/// `cli + hlt` loop when that port is absent.
 fn halt() -> !
 {
     println!("{C_LABEL}system halted.{C_RESET} it is now safe to turn off the computer.");
@@ -268,19 +251,16 @@ fn halt() -> !
     }
 }
 
-/// Clears the screen via the ANSI sequence `ESC [ 2 J` + home cursor.
 fn clear()
 {
     print!("\x1b[2J\x1b[H");
 }
 
-/// Prints `args` followed by a newline.
 fn echo(args: &str)
 {
     println!("{args}");
 }
 
-/// Triggers a deliberate panic to exercise the panic handler.
 fn trigger_panic(args: &str) -> !
 {
     if args.is_empty() {
@@ -290,8 +270,6 @@ fn trigger_panic(args: &str) -> !
     }
 }
 
-/// Hard reset via the 8042 keyboard controller (pulses the reset line).
-/// Linux equivalent: `kb_wait` + `outb(0xFE, 0x64)`.
 fn reboot() -> !
 {
     println!("{C_VAL}rebooting...{C_RESET}");
@@ -308,14 +286,11 @@ fn reboot() -> !
     }
 }
 
-/// Snapshot of the 32-bit general purpose registers.
-/// Captured one at a time: 9 simultaneous outputs would exhaust the 8 registers.
 fn regs()
 {
     macro_rules! cap {
         ($name:literal) => {{
             let v: u32;
-            // SAFETY: pure read of register $name, no side effects.
             unsafe {
                 asm!(concat!("mov {0:e}, ", $name), out(reg) v, options(nomem, nostack, preserves_flags));
             }
@@ -331,7 +306,6 @@ fn regs()
     let ebp = cap!("ebp");
     let esp = cap!("esp");
     let eflags: u32;
-    // SAFETY: pushfd modifies nothing; we pop straight into the output.
     unsafe {
         asm!("pushfd; pop {0:e}", out(reg) eflags, options(nomem, preserves_flags));
     }
@@ -354,7 +328,6 @@ fn regs()
     println!("{C_CMD}eflags{C_RESET} = {C_VAL}{eflags:#010x}{C_RESET}");
 }
 
-/// Shows the GDT: address known by the CPU, decoded entries, then raw bytes.
 fn gdt()
 {
     let gdt::Gdtr { limit, base } = gdt::current();
@@ -374,13 +347,11 @@ fn gdt()
     hexdump(gdt::GDT_ADDR, size_of::<gdt::Gdt>());
 }
 
-/// Dumps the kernel stack, starting from the last pushed value (esp).
 fn stack()
 {
-    const MAX_BYTES: usize = 16 * 16; // 16 lines, to fit on the screen
+    const MAX_BYTES: usize = 16 * 16;
 
     let esp: usize;
-    // SAFETY: pure read of esp.
     unsafe { asm!("mov {}, esp", out(reg) esp, options(nomem, nostack, preserves_flags)) };
     let top = crate::stack_top();
     let used = top - esp;
@@ -392,7 +363,6 @@ fn stack()
     hexdump(esp, used.min(MAX_BYTES));
 }
 
-/// Prints `len` bytes of memory from `addr`: address, hex bytes, ASCII.
 fn hexdump(
     addr: usize,
     len: usize,
@@ -400,7 +370,6 @@ fn hexdump(
 {
     for line in (addr..addr + len).step_by(16) {
         let bytes = line..(line + 16).min(addr + len);
-        // SAFETY: callers only pass mapped memory (GDT, kernel stack).
         let read = |a: usize| unsafe { (a as *const u8).read_volatile() };
 
         print!("{C_CMD}{line:08x}{C_RESET} ");

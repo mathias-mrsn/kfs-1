@@ -1,7 +1,3 @@
-/*
- * https://medium.com/%40connorstack/how-does-a-higher-half-kernel-work-107194e46a64
- */
-
 ENTRY(_start)
 
 SECTIONS

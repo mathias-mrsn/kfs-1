@@ -57,7 +57,6 @@ pub static MULTIBOOT_HEADER: MultibootHeader = MultibootHeader {
 #[unsafe(link_section = ".bss")]
 static mut STACK: [MaybeUninit<u8>; STACK_SIZE] = [MaybeUninit::uninit(); STACK_SIZE];
 
-/// Initial value of esp, aligned like in `_start`. The stack grows down from it.
 pub fn stack_top() -> usize { (&raw const STACK as usize + STACK_SIZE) & !15 }
 
 unsafe extern "C" {

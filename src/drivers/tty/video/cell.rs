@@ -50,15 +50,11 @@ impl VGAColor
     }
 }
 
-/// VGA text-mode cell, laid out as the hardware expects it: character byte at
-/// address N, attribute byte `(bg << 4) | fg` at N+1.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
 pub struct Cell
 {
-    /// Character code (CP437 in VGA text mode).
     pub ch:   u8,
-    /// Attribute byte: `(bg << 4) | fg`.
     pub attr: u8,
 }
 
@@ -94,7 +90,6 @@ impl Cell
         }
     }
 
-    /// Returns the raw VRAM word (little-endian `(attr << 8) | ch`).
     pub fn to_word(self) -> u16 { (self.ch as u16) | ((self.attr as u16) << 8) }
 
     pub fn ch(self) -> u8 { self.ch }
@@ -109,7 +104,6 @@ impl Cell
         VGAColor::try_from_nibble((self.attr >> 4) & 0x0f).unwrap_or(VGAColor::Black)
     }
 
-    /// Swaps fg and bg in the attribute without changing the character.
     pub fn invert(self) -> Self
     {
         let fg = self.attr & 0x0f;

@@ -1,6 +1,3 @@
-//! Multiboot 1 structures. QEMU only supports Multiboot 1, and Multiboot 2
-//! would require building an image (through Docker on M1) for each build.
-
 use core::cmp::Ordering;
 use core::fmt::Debug;
 
@@ -15,15 +12,15 @@ pub struct MultibootHeader
     pub magic:         u32,
     pub flags:         u32,
     pub checksum:      u32,
-    pub header_addr:   u32, //	if flags[16] is set
-    pub load_addr:     u32, //	if flags[16] is set
-    pub load_end_addr: u32, //	if flags[16] is set
-    pub bss_end_addr:  u32, //	if flags[16] is set
-    pub entry_addr:    u32, //	if flags[16] is set
-    pub mode_type:     u32, //	if flags[2] is set
-    pub width:         u32, //	if flags[2] is set
-    pub height:        u32, //	if flags[2] is set
-    pub depth:         u32, //	if flags[2] is set
+    pub header_addr:   u32,
+    pub load_addr:     u32,
+    pub load_end_addr: u32,
+    pub bss_end_addr:  u32,
+    pub entry_addr:    u32,
+    pub mode_type:     u32,
+    pub width:         u32,
+    pub height:        u32,
+    pub depth:         u32,
 }
 
 bitflags! {
