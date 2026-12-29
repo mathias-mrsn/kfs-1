@@ -1,13 +1,13 @@
-pub struct Layout
+pub(crate) struct Layout
 {
     pub name:   &'static str,
-    pub normal: [u8; 88],
-    pub shift:  [u8; 88],
-    pub altgr:  [u8; 88],
+    pub normal: [u8; 128],
+    pub shift:  [u8; 128],
+    pub altgr:  [u8; 128],
 }
 
 #[rustfmt::skip]
-const US_NORMAL: [u8; 88] = [
+const US_NORMAL: [u8; 128] = [
     0,    0x1B, b'1', b'2', b'3', b'4', b'5', b'6',
     b'7', b'8', b'9', b'0', b'-', b'=', 0x08, b'\t',
     b'q', b'w', b'e', b'r', b't', b'y', b'u', b'i',
@@ -19,10 +19,15 @@ const US_NORMAL: [u8; 88] = [
     0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
 ];
 
 #[rustfmt::skip]
-const US_SHIFT: [u8; 88] = [
+const US_SHIFT: [u8; 128] = [
     0,    0x1B, b'!', b'@', b'#', b'$', b'%', b'^',
     b'&', b'*', b'(', b')', b'_', b'+', 0x08, b'\t',
     b'Q', b'W', b'E', b'R', b'T', b'Y', b'U', b'I',
@@ -34,17 +39,22 @@ const US_SHIFT: [u8; 88] = [
     0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
 ];
 
-const US: Layout = Layout {
+pub(crate) const US: Layout = Layout {
     name:   "us",
     normal: US_NORMAL,
     shift:  US_SHIFT,
-    altgr:  [0; 88],
+    altgr:  [0; 128],
 };
 
 #[rustfmt::skip]
-const FR_NORMAL: [u8; 88] = [
+const FR_NORMAL: [u8; 128] = [
     0,    0x1B, b'&', b'e', b'"', b'\'',b'(', b'-',
     b'e', b'_', b'c', b'a', b')', b'=', 0x08, b'\t',
     b'a', b'z', b'e', b'r', b't', b'y', b'u', b'i',
@@ -56,10 +66,15 @@ const FR_NORMAL: [u8; 88] = [
     0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    b'<', 0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
 ];
 
 #[rustfmt::skip]
-const FR_SHIFT: [u8; 88] = [
+const FR_SHIFT: [u8; 128] = [
     0,    0x1B, b'1', b'2', b'3', b'4', b'5', b'6',
     b'7', b'8', b'9', b'0', 0,    b'+', 0x08, b'\t',
     b'A', b'Z', b'E', b'R', b'T', b'Y', b'U', b'I',
@@ -71,10 +86,15 @@ const FR_SHIFT: [u8; 88] = [
     0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    b'>', 0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
 ];
 
 #[rustfmt::skip]
-const FR_ALTGR: [u8; 88] = [
+const FR_ALTGR: [u8; 128] = [
     0,    0,    0,    b'~', b'#', b'{', b'[', b'|',
     b'`', b'\\',b'^', b'@', b']', b'}', 0,    0,
     0,    0,    0,    0,    0,    0,    0,    0,
@@ -86,13 +106,18 @@ const FR_ALTGR: [u8; 88] = [
     0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    0,    0,
     0,    0,    0,    0,    0,    0,    b'|', 0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
+    0,    0,    0,    0,    0,    0,    0,    0,
 ];
 
-const FR: Layout = Layout {
+pub(crate) const FR: Layout = Layout {
     name:   "fr",
     normal: FR_NORMAL,
     shift:  FR_SHIFT,
     altgr:  FR_ALTGR,
 };
 
-pub static LAYOUTS: [Layout; 2] = [US, FR];
+pub(crate) const LAYOUTS: &[&Layout] = &[&US, &FR];

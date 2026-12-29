@@ -1,26 +1,7 @@
 #![cfg(test)]
 
-use core::fmt::{self, Write};
-use core::panic::PanicInfo;
-
-use crate::io::outb;
 use crate::qemu;
-
-const COM1: u16 = 0x3F8;
-
-struct Serial;
-
-impl Write for Serial
-{
-    fn write_str(
-        &mut self,
-        s: &str,
-    ) -> fmt::Result
-    {
-        s.bytes().for_each(|byte| outb(COM1, byte));
-        Ok(())
-    }
-}
+use crate::{serial_print, serial_println};
 
 pub trait Testable
 {
@@ -31,21 +12,48 @@ impl<T: Fn()> Testable for T
 {
     fn run(&self)
     {
-        let _ = write!(Serial, "test {} ... ", core::any::type_name::<T>());
+        serial_print!("test {:.<70} ", core::any::type_name::<T>());
         self();
-        let _ = writeln!(Serial, "ok");
+        serial_println!("[ok]");
     }
 }
 
 pub fn test_runner(tests: &[&dyn Testable])
 {
-    tests.iter().for_each(|test| test.run());
-    let _ = writeln!(Serial, "test result: ok. {} passed", tests.len());
+    serial_println!();
+    serial_println!("running {} test(s)", tests.len());
+    for test in tests {
+        test.run();
+    }
+    serial_println!();
+    serial_println!("test result: ok. {} passed", tests.len());
     qemu::exit(qemu::QemuExitCode::Success);
 }
 
-pub fn fail(info: &PanicInfo)
+pub fn panic_handler(info: &core::panic::PanicInfo) -> !
 {
-    let _ = writeln!(Serial, "FAILED\n{info}");
+    serial_println!("[FAILED]");
+    serial_println!("Error: {}", info.message());
+    if let Some(loc) = info.location() {
+        serial_println!("  at {}:{}:{}", loc.file(), loc.line(), loc.column());
+    }
     qemu::exit(qemu::QemuExitCode::Failed);
+    loop {}
+}
+
+#[macro_export]
+macro_rules! assert_eq_msg {
+    ($left:expr, $right:expr $(,)?) => {{
+        let l = $left;
+        let r = $right;
+        if l != r {
+            panic!(
+                "assertion failed: `{} == {}`\n   left: `{:?}`\n  right: `{:?}`",
+                stringify!($left),
+                stringify!($right),
+                l,
+                r,
+            );
+        }
+    }};
 }

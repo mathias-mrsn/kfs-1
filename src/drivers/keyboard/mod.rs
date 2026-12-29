@@ -1,110 +1,136 @@
 mod layout;
 
-use layout::{LAYOUTS, Layout};
-use spin::Mutex;
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use crate::drivers::terminal;
-use crate::io::inb;
+pub(crate) use layout::Layout;
 
-const DATA_PORT: u16 = 0x60;
-const STATUS_PORT: u16 = 0x64;
+use crate::drivers::tty::video::{scroll_back, scroll_forward, tty_receive_byte};
+use crate::instructions::io::inb;
 
-const LSHIFT: u8 = 0x2A;
-const RSHIFT: u8 = 0x36;
-const CTRL: u8 = 0x1D;
-const ALT: u8 = 0x38;
-const PAGE_UP: u8 = 0x49;
-const PAGE_DOWN: u8 = 0x51;
-const EXTENDED: u8 = 0xE0;
-const RELEASED: u8 = 0x80;
+const PS2_DATA: u16 = 0x60;
+const PS2_STATUS: u16 = 0x64;
+const STATUS_OBF: u8 = 0x01;
 
-const PAGE_LINES: isize = 12;
+const SC_LSHIFT: u8 = 0x2A;
+const SC_RSHIFT: u8 = 0x36;
+const SC_LCTRL: u8 = 0x1D;
+const SC_LALT: u8 = 0x38;
+const SC_EXTENDED: u8 = 0xE0;
+const SC_RELEASE: u8 = 0x80;
 
-struct Keyboard
+const SC_EXT_PGUP: u8 = 0x49;
+const SC_EXT_PGDOWN: u8 = 0x51;
+
+const PAGE_LINES: usize = 12;
+
+static SHIFT: AtomicBool = AtomicBool::new(false);
+static CTRL: AtomicBool = AtomicBool::new(false);
+static ALT: AtomicBool = AtomicBool::new(false);
+static ALTGR: AtomicBool = AtomicBool::new(false);
+static EXTENDED: AtomicBool = AtomicBool::new(false);
+
+static LAYOUT_INDEX: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn current_layout() -> &'static Layout
 {
-    layout:   &'static Layout,
-    shift:    bool,
-    ctrl:     bool,
-    altgr:    bool,
-    extended: bool,
+    let i = LAYOUT_INDEX.load(Ordering::Relaxed);
+    layout::LAYOUTS[i % layout::LAYOUTS.len()]
 }
 
-static KEYBOARD: Mutex<Keyboard> = Mutex::new(Keyboard {
-    layout:   &LAYOUTS[0],
-    shift:    false,
-    ctrl:     false,
-    altgr:    false,
-    extended: false,
-});
+pub(crate) fn available_layouts() -> &'static [&'static Layout] { layout::LAYOUTS }
 
-impl Keyboard
+pub(crate) fn set_layout(name: &str) -> bool
 {
-    fn decode(
-        &mut self,
-        scancode: u8,
-    ) -> Option<u8>
-    {
-        if scancode == EXTENDED {
-            self.extended = true;
-            return None;
+    for (i, layout) in layout::LAYOUTS.iter().enumerate() {
+        if layout.name.eq_ignore_ascii_case(name) {
+            LAYOUT_INDEX.store(i, Ordering::Relaxed);
+            return true;
         }
+    }
+    false
+}
 
-        let extended = core::mem::take(&mut self.extended);
-        let pressed = scancode & RELEASED == 0;
-        let key = scancode & !RELEASED;
+fn data_available() -> bool { unsafe { inb(PS2_STATUS) & STATUS_OBF != 0 } }
 
-        match (extended, key) {
-            (true, ALT) => self.altgr = pressed,
-            (true, PAGE_UP) if pressed => terminal::scroll(PAGE_LINES),
-            (true, PAGE_DOWN) if pressed => terminal::scroll(-PAGE_LINES),
-            (false, LSHIFT | RSHIFT) => self.shift = pressed,
-            (false, CTRL) => self.ctrl = pressed,
-            (false, _) if pressed => return self.to_ascii(key as usize),
+fn read_scancode() -> u8 { unsafe { inb(PS2_DATA) } }
+
+pub(crate) fn poll()
+{
+    while data_available() {
+        process_scancode(read_scancode());
+    }
+}
+
+fn process_scancode(sc: u8)
+{
+    if sc == SC_EXTENDED {
+        EXTENDED.store(true, Ordering::Relaxed);
+        return;
+    }
+
+    let extended = EXTENDED.swap(false, Ordering::Relaxed);
+    let release = sc & SC_RELEASE != 0;
+    let code = sc & !SC_RELEASE;
+
+    if extended {
+        match code {
+            SC_LALT => {
+                ALTGR.store(!release, Ordering::Relaxed);
+            }
+            SC_EXT_PGUP if !release => scroll_back(PAGE_LINES),
+            SC_EXT_PGDOWN if !release => scroll_forward(PAGE_LINES),
             _ => {}
         }
-        None
+        return;
     }
 
-    fn to_ascii(
-        &self,
-        key: usize,
-    ) -> Option<u8>
-    {
-        let lookup = |table: &[u8]| table.get(key).copied().filter(|&c| c != 0);
-        let base = if self.shift {
-            &self.layout.shift
+    match code {
+        SC_LSHIFT | SC_RSHIFT => {
+            SHIFT.store(!release, Ordering::Relaxed);
+            return;
+        }
+        SC_LCTRL => {
+            CTRL.store(!release, Ordering::Relaxed);
+            return;
+        }
+        SC_LALT => {
+            ALT.store(!release, Ordering::Relaxed);
+            return;
+        }
+        _ => {}
+    }
+
+    if release {
+        return;
+    }
+
+    let layout = current_layout();
+    let shift = SHIFT.load(Ordering::Relaxed);
+    let altgr = ALTGR.load(Ordering::Relaxed);
+
+    let mut ascii = if altgr {
+        layout.altgr[code as usize]
+    } else if shift {
+        layout.shift[code as usize]
+    } else {
+        layout.normal[code as usize]
+    };
+    if ascii == 0 && altgr {
+        ascii = if shift {
+            layout.shift[code as usize]
         } else {
-            &self.layout.normal
+            layout.normal[code as usize]
         };
-
-        let c = lookup(&self.layout.altgr)
-            .filter(|_| self.altgr)
-            .or_else(|| lookup(base))?;
-        Some(if self.ctrl && c.is_ascii_alphabetic() {
-            c & 0x1F
-        } else {
-            c
-        })
     }
-}
-
-pub fn read_char() -> Option<u8>
-{
-    if inb(STATUS_PORT) & 1 == 0 {
-        return None;
+    if ascii == 0 {
+        return;
     }
-    KEYBOARD.lock().decode(inb(DATA_PORT))
-}
 
-pub fn layout() -> &'static str { KEYBOARD.lock().layout.name }
+    let to_send = if CTRL.load(Ordering::Relaxed) && ascii.is_ascii_alphabetic() {
+        ascii.to_ascii_uppercase() - b'@'
+    } else {
+        ascii
+    };
 
-pub fn layouts() -> impl Iterator<Item = &'static str> { LAYOUTS.iter().map(|l| l.name) }
-
-pub fn set_layout(name: &str) -> bool
-{
-    let layout = LAYOUTS.iter().find(|l| l.name == name);
-    if let Some(layout) = layout {
-        KEYBOARD.lock().layout = layout;
-    }
-    layout.is_some()
+    tty_receive_byte(to_send);
 }

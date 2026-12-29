@@ -16,7 +16,7 @@ endif
 OUTPUTDIR := ./target/${TARGET}/${TARGET_MODE}
 
 .PHONY: all
-all: build
+all:	build copy remove
 
 .PHONY: docker-build
 docker-build:
@@ -65,6 +65,15 @@ docker-remove:
 				(printf "${RED}${BOLD}%-10s${WHITE}%s${END}\n" "[ FATAL ]" "Error while removing ${KERNEL_NAME} container. Check \".logs/remove.log\" for more details." && \
 				exit 1)
 			@printf "${GREEN}${BOLD}%-10s${WHITE}%s${END}\n" "[ OK ]" "${KERNEL_NAME} container succesfully removed"
+
+# TODO: Delete this rule
+.PHONY: docker-run
+docker-run:
+			@printf "${YELLOW}${BOLD}%-10s${WHITE}%s${END}\n" "[ LOG ]" "Running ${KERNEL_NAME} container..."
+			@docker run \
+				--name ${KERNEL_NAME} \
+				--platform ${BUILDX_PLATFORM} \
+				-it ${IMG_NAME}
 
 .PHONY: build
 build:
