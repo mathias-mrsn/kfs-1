@@ -1,18 +1,14 @@
 use core::arch::asm;
 
-use crate::drivers::keyboard;
-use crate::drivers::tty::video;
-use crate::gdt;
-use crate::instructions::io::outb;
-use crate::qemu;
-use crate::{print, println};
+use crate::drivers::{keyboard, terminal};
+use crate::io::outb;
+use crate::{gdt, print, println, qemu};
 
 const C_RESET: &str = "\x1b[0m";
 const C_CMD: &str = "\x1b[96m";
 const C_VAL: &str = "\x1b[93m";
 const C_LABEL: &str = "\x1b[92m";
 const C_ERR: &str = "\x1b[91m";
-const C_DIM: &str = "\x1b[37m";
 
 pub(super) fn run(
     cmd: &str,
@@ -21,9 +17,9 @@ pub(super) fn run(
 {
     match cmd {
         "exit" | "halt" | "shutdown" => halt(),
-        "clear" | "cls" => clear(),
+        "clear" | "cls" => terminal::clear(),
         "help" | "?" => help(),
-        "echo" => echo(args),
+        "echo" => println!("{args}"),
         "panic" => trigger_panic(args),
         "reboot" => reboot(),
         "regs" => regs(),
@@ -31,10 +27,6 @@ pub(super) fn run(
         "stack" => stack(),
         "layout" => layout(args),
         "vt" | "tty" => vt(args),
-        "resize" => resize(args),
-        "winsize" => winsize(args),
-        "cursor" => cursor(args),
-        "vram" => vram(args),
         _ => {
             println!("{C_ERR}error:{C_RESET} unknown command: '{cmd}' -- type 'help' for the list")
         }
@@ -55,216 +47,6 @@ fn help()
     println!("  {C_CMD}stack{C_RESET}              dump the top of the kernel stack");
     println!("  {C_CMD}layout{C_RESET} [name]      list or switch keyboard layout");
     println!("  {C_CMD}vt | tty{C_RESET} [n]       list or switch active virtual terminal");
-    println!("  {C_CMD}resize{C_RESET} <c> <r>     reprogram VGA display geometry (CRTC)");
-    println!(
-        "  {C_CMD}winsize{C_RESET} [c r]      show or set the TTY winsize (TIOCGWINSZ/SWINSZ)"
-    );
-    println!("  {C_CMD}cursor{C_RESET} <on|off>   toggle hardware cursor visibility");
-    println!("  {C_CMD}vram{C_RESET} <x> <y>      dump raw VRAM cell at (x, y) for diagnostics");
-}
-
-fn vt(args: &str)
-{
-    let total = video::vt_count();
-    if args.is_empty() {
-        let cur = video::active_vt_index();
-        print!(
-            "{C_LABEL}current:{C_RESET} {C_VAL}vt{cur}{C_RESET}    {C_LABEL}available:{C_RESET}"
-        );
-        for i in 0..total {
-            if i == cur {
-                print!(" {C_VAL}vt{i}{C_RESET}");
-            } else {
-                print!(" {C_DIM}vt{i}{C_RESET}");
-            }
-        }
-        println!();
-        return;
-    }
-    match args.parse::<usize>() {
-        Ok(n) if n < total => video::switch_console(n),
-        Ok(n) => println!(
-            "{C_ERR}error:{C_RESET} invalid vt: {n} (must be 0..{})",
-            total - 1
-        ),
-        Err(_) => println!("{C_ERR}usage:{C_RESET} vt <number>"),
-    }
-}
-
-fn vram(args: &str)
-{
-    let mut it = args.split_whitespace();
-    let x = it.next();
-    let y = it.next();
-    let extra = it.next();
-
-    if x.is_none() || y.is_none() || extra.is_some() {
-        println!("{C_ERR}usage:{C_RESET} vram <x> <y>");
-        return;
-    }
-    let x = match x.unwrap().parse::<usize>() {
-        Ok(n) => n,
-        Err(_) => {
-            println!("{C_ERR}error:{C_RESET} x must be a number");
-            return;
-        }
-    };
-    let y = match y.unwrap().parse::<usize>() {
-        Ok(n) => n,
-        Err(_) => {
-            println!("{C_ERR}error:{C_RESET} y must be a number");
-            return;
-        }
-    };
-
-    match video::vram_read(x, y) {
-        Some((ch, fg, bg, raw)) => {
-            let printable = if (0x20..0x7f).contains(&ch) {
-                ch as char
-            } else {
-                '.'
-            };
-            println!(
-                "{C_LABEL}vram[{x},{y}]{C_RESET} = {C_VAL}{raw:#06x}{C_RESET}  \
-                 {C_CMD}ch{C_RESET}={C_VAL}{ch:#04x}{C_RESET}({printable:?})  \
-                 {C_CMD}fg{C_RESET}={C_VAL}{fg:#03x}{C_RESET}  \
-                 {C_CMD}bg{C_RESET}={C_VAL}{bg:#03x}{C_RESET}"
-            );
-        }
-        None => println!("{C_ERR}error:{C_RESET} ({x}, {y}) out of bounds"),
-    }
-}
-
-fn cursor(args: &str)
-{
-    match args.trim() {
-        "on" => print!("\x1b[?25h"),
-        "off" => print!("\x1b[?25l"),
-        "" => println!("{C_ERR}usage:{C_RESET} cursor <on|off>"),
-        other => println!("{C_ERR}error:{C_RESET} unknown option '{other}' (use on|off)"),
-    }
-}
-
-fn resize(args: &str)
-{
-    let mut it = args.split_whitespace();
-    let cols = it.next();
-    let rows = it.next();
-    let extra = it.next();
-
-    if cols.is_none() || rows.is_none() || extra.is_some() {
-        println!("{C_ERR}usage:{C_RESET} resize <cols> <rows>");
-        return;
-    }
-
-    let cols = match cols.unwrap().parse::<usize>() {
-        Ok(n) => n,
-        Err(_) => {
-            println!("{C_ERR}error:{C_RESET} cols must be a number");
-            return;
-        }
-    };
-    let rows = match rows.unwrap().parse::<usize>() {
-        Ok(n) => n,
-        Err(_) => {
-            println!("{C_ERR}error:{C_RESET} rows must be a number");
-            return;
-        }
-    };
-
-    match video::resize(cols, rows) {
-        Ok(()) => println!("resized to {C_VAL}{cols}x{rows}{C_RESET}"),
-        Err(msg) => println!("{C_ERR}error:{C_RESET} {msg}"),
-    }
-}
-
-fn winsize(args: &str)
-{
-    if args.is_empty() {
-        let (cols, rows) = video::tty_get_winsize();
-        println!(
-            "{C_LABEL}winsize:{C_RESET} {C_VAL}{cols}{C_RESET}x{C_VAL}{rows}{C_RESET} \
-             {C_DIM}(cols x rows){C_RESET}"
-        );
-        return;
-    }
-
-    let mut it = args.split_whitespace();
-    let cols = it.next();
-    let rows = it.next();
-    let extra = it.next();
-
-    if cols.is_none() || rows.is_none() || extra.is_some() {
-        println!("{C_ERR}usage:{C_RESET} winsize [<cols> <rows>]");
-        return;
-    }
-
-    let cols = match cols.unwrap().parse::<u16>() {
-        Ok(n) => n,
-        Err(_) => {
-            println!("{C_ERR}error:{C_RESET} cols must be a u16");
-            return;
-        }
-    };
-    let rows = match rows.unwrap().parse::<u16>() {
-        Ok(n) => n,
-        Err(_) => {
-            println!("{C_ERR}error:{C_RESET} rows must be a u16");
-            return;
-        }
-    };
-
-    video::tty_set_winsize(cols, rows);
-    println!("winsize set to {C_VAL}{cols}x{rows}{C_RESET}");
-}
-
-fn layout(args: &str)
-{
-    if args.is_empty() {
-        let current = keyboard::current_layout().name;
-        print!(
-            "{C_LABEL}current:{C_RESET} {C_VAL}{current}{C_RESET}    {C_LABEL}available:{C_RESET}"
-        );
-        for layout in keyboard::available_layouts() {
-            if layout.name == current {
-                print!(" {C_VAL}{}{C_RESET}", layout.name);
-            } else {
-                print!(" {C_DIM}{}{C_RESET}", layout.name);
-            }
-        }
-        println!();
-        return;
-    }
-    if keyboard::set_layout(args) {
-        println!("layout switched to: {C_VAL}{args}{C_RESET}");
-    } else {
-        print!("{C_ERR}error:{C_RESET} unknown layout '{args}'    {C_LABEL}available:{C_RESET}");
-        for layout in keyboard::available_layouts() {
-            print!(" {C_DIM}{}{C_RESET}", layout.name);
-        }
-        println!();
-    }
-}
-
-fn halt() -> !
-{
-    println!("{C_LABEL}system halted.{C_RESET} it is now safe to turn off the computer.");
-    qemu::exit(qemu::QemuExitCode::Success);
-    loop {
-        unsafe {
-            asm!("cli; hlt", options(nomem, nostack, preserves_flags));
-        }
-    }
-}
-
-fn clear()
-{
-    print!("\x1b[2J\x1b[H");
-}
-
-fn echo(args: &str)
-{
-    println!("{args}");
 }
 
 fn trigger_panic(args: &str) -> !
@@ -274,64 +56,6 @@ fn trigger_panic(args: &str) -> !
     } else {
         panic!("{args}");
     }
-}
-
-fn reboot() -> !
-{
-    println!("{C_VAL}rebooting...{C_RESET}");
-    unsafe {
-        for _ in 0..100_000 {
-            if crate::instructions::io::inb(0x64) & 0x02 == 0 {
-                break;
-            }
-        }
-        outb(0x64, 0xFE);
-        loop {
-            asm!("cli; hlt", options(nomem, nostack, preserves_flags));
-        }
-    }
-}
-
-fn regs()
-{
-    macro_rules! cap {
-        ($name:literal) => {{
-            let v: u32;
-            unsafe {
-                asm!(concat!("mov {0:e}, ", $name), out(reg) v, options(nomem, nostack, preserves_flags));
-            }
-            v
-        }};
-    }
-    let eax = cap!("eax");
-    let ebx = cap!("ebx");
-    let ecx = cap!("ecx");
-    let edx = cap!("edx");
-    let esi = cap!("esi");
-    let edi = cap!("edi");
-    let ebp = cap!("ebp");
-    let esp = cap!("esp");
-    let eflags: u32;
-    unsafe {
-        asm!("pushfd; pop {0:e}", out(reg) eflags, options(nomem, preserves_flags));
-    }
-    println!(
-        "{C_CMD}eax{C_RESET}    = {C_VAL}{eax:#010x}{C_RESET}    {C_CMD}ebx{C_RESET} = \
-         {C_VAL}{ebx:#010x}{C_RESET}"
-    );
-    println!(
-        "{C_CMD}ecx{C_RESET}    = {C_VAL}{ecx:#010x}{C_RESET}    {C_CMD}edx{C_RESET} = \
-         {C_VAL}{edx:#010x}{C_RESET}"
-    );
-    println!(
-        "{C_CMD}esi{C_RESET}    = {C_VAL}{esi:#010x}{C_RESET}    {C_CMD}edi{C_RESET} = \
-         {C_VAL}{edi:#010x}{C_RESET}"
-    );
-    println!(
-        "{C_CMD}ebp{C_RESET}    = {C_VAL}{ebp:#010x}{C_RESET}    {C_CMD}esp{C_RESET} = \
-         {C_VAL}{esp:#010x}{C_RESET}"
-    );
-    println!("{C_CMD}eflags{C_RESET} = {C_VAL}{eflags:#010x}{C_RESET}");
 }
 
 fn gdt()
@@ -392,5 +116,72 @@ fn hexdump(
             )
         });
         println!();
+    }
+}
+
+fn vt(args: &str)
+{
+    if args.is_empty() {
+        let active = terminal::active();
+        list((0..terminal::SCREENS).map(|i| (i, i == active)));
+        return;
+    }
+    match args.parse() {
+        Ok(n) if n < terminal::SCREENS => terminal::switch(n),
+        _ => println!("{C_ERR}usage:{C_RESET} vt <0..{}>", terminal::SCREENS - 1),
+    }
+}
+
+fn layout(args: &str)
+{
+    if args.is_empty() || !keyboard::set_layout(args) {
+        let current = keyboard::layout();
+        list(keyboard::layouts().map(|name| (name, name == current)));
+    }
+}
+
+fn list<T: core::fmt::Display>(items: impl Iterator<Item = (T, bool)>)
+{
+    print!("{C_LABEL}available:{C_RESET}");
+    for (item, active) in items {
+        let color = if active { C_VAL } else { C_RESET };
+        print!(" {color}{item}{C_RESET}");
+    }
+    println!();
+}
+
+fn regs()
+{
+    macro_rules! show {
+        ($($name:literal)*) => {$({
+            let value: u32;
+            unsafe { asm!(concat!("mov {0:e}, ", $name), out(reg) value) };
+            println!("{C_CMD}{}{C_RESET} = {C_VAL}{value:#010x}{C_RESET}", $name);
+        })*};
+    }
+    show!("eax" "ebx" "ecx" "edx" "esi" "edi" "ebp" "esp");
+
+    let eflags: u32;
+    unsafe { asm!("pushfd; pop {0:e}", out(reg) eflags) };
+    println!("{C_CMD}eflags{C_RESET} = {C_VAL}{eflags:#010x}{C_RESET}");
+}
+
+fn reboot() -> !
+{
+    outb(0x64, 0xFE);
+    hang()
+}
+
+fn halt() -> !
+{
+    println!("{C_LABEL}system halted.{C_RESET}");
+    qemu::exit(qemu::QemuExitCode::Success);
+    hang()
+}
+
+fn hang() -> !
+{
+    loop {
+        unsafe { asm!("cli; hlt") };
     }
 }

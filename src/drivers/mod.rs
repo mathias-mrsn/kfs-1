@@ -1,3 +1,2 @@
 pub mod keyboard;
-pub mod serial;
-pub mod tty;
+pub mod terminal;
