@@ -1,18 +1,13 @@
 use core::panic::PanicInfo;
 
-#[cfg(not(test))]
-use crate::drivers::tty::video;
+use crate::println;
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> !
 {
     #[cfg(test)]
-    crate::test::panic_handler(info);
+    crate::test::fail(info);
 
-    #[cfg(not(test))]
-    {
-        video::_panic_print(format_args_nl!("Fatal Error: {}", info.message()));
-        video::_panic_print(format_args_nl!("Location: {:?}", info.location()));
-        loop {}
-    }
+    println!("Fatal Error: {info}");
+    loop {}
 }

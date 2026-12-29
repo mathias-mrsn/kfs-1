@@ -1,95 +1,72 @@
 mod commands;
 
-use core::arch::asm;
-
-use crate::drivers::keyboard;
-use crate::drivers::tty::video::{self, tty_read};
-use crate::print;
+use crate::drivers::{keyboard, terminal};
+use crate::{print, println};
 
 const PROMPT: &str = "kfs> ";
 const MAX_LINE: usize = 256;
 
+const CTRL_C: u8 = 0x03;
+const BACKSPACE: u8 = 0x08;
+const CTRL_L: u8 = 0x0C;
+const CTRL_U: u8 = 0x15;
+const CTRL_W: u8 = 0x17;
+
 pub fn run() -> !
 {
-    print_banner();
+    println!("KFS  -  by mamaurai & xchalle  -  School 42");
     loop {
         print!("{PROMPT}");
-        let mut line = [0u8; MAX_LINE];
-        let n = read_line(&mut line);
-        dispatch(&line[..n]);
+        let mut line = [0; MAX_LINE];
+        let len = read_line(&mut line);
+        let line = core::str::from_utf8(&line[..len]).unwrap_or("").trim();
+        if !line.is_empty() {
+            let (cmd, args) = line.split_once(' ').unwrap_or((line, ""));
+            commands::run(cmd, args.trim_start());
+        }
     }
 }
 
-fn print_banner()
+fn read_line(line: &mut [u8; MAX_LINE]) -> usize
 {
-    use crate::instructions::cpu;
-
-    print!("\x1b[2J\x1b[H");
-    crate::println!("KFS  -  by mamaurai & xchalle  -  School 42");
-
-    let mode = if cpu::protected_mode_enabled() {
-        "\x1b[96m32-bit Protected\x1b[0m"
-    } else {
-        "\x1b[37mReal\x1b[0m"
-    };
-    let paging = if cpu::paging_enabled() {
-        "\x1b[96mon\x1b[0m"
-    } else {
-        "\x1b[91moff\x1b[0m"
-    };
-    let long = if cpu::long_mode_available() {
-        "\x1b[93mavailable\x1b[0m"
-    } else {
-        "\x1b[33munavailable\x1b[0m"
-    };
-    crate::println!("mode: {mode}  |  paging: {paging}  |  long mode: {long}");
-}
-
-fn read_line(buf: &mut [u8]) -> usize
-{
-    let mut total = 0;
+    let mut len = 0;
     loop {
-        while !video::tty_has_input() {
-            keyboard::poll();
-            unsafe {
-                asm!("pause", options(nomem, nostack, preserves_flags));
+        let Some(c) = keyboard::read_char() else {
+            continue;
+        };
+        let keep = match c {
+            b'\n' => {
+                println!();
+                return len;
             }
-        }
-
-        let mut chunk = [0u8; 64];
-        let n = tty_read(&mut chunk);
-        for &c in &chunk[..n] {
-            if c == b'\n' {
-                return total;
+            CTRL_C => {
+                println!();
+                return 0;
             }
-            if total < buf.len() {
-                buf[total] = c;
-                total += 1;
+            CTRL_L => {
+                terminal::clear();
+                return 0;
             }
+            BACKSPACE => len.saturating_sub(1),
+            CTRL_U => 0,
+            CTRL_W => {
+                let end = line[..len].trim_ascii_end().len();
+                line[..end]
+                    .iter()
+                    .rposition(|&c| c == b' ')
+                    .map_or(0, |i| i + 1)
+            }
+            b' '..=b'~' if len < MAX_LINE => {
+                line[len] = c;
+                len += 1;
+                print!("{}", c as char);
+                len
+            }
+            _ => len,
+        };
+        while len > keep {
+            len -= 1;
+            print!("\x08");
         }
-    }
-}
-
-fn dispatch(line: &[u8])
-{
-    let line = match core::str::from_utf8(line) {
-        Ok(s) => s.trim(),
-        Err(_) => {
-            crate::println!("input non-ascii ignore");
-            return;
-        }
-    };
-    if line.is_empty() {
-        return;
-    }
-    let (cmd, args) = split_command(line);
-    commands::run(cmd, args);
-}
-
-fn split_command(line: &str) -> (&str, &str)
-{
-    match line.find(char::is_whitespace) {
-        Some(i) => (&line[..i], line[i..].trim_start()),
-        None => (line, ""),
     }
 }
